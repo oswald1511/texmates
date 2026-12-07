@@ -20,6 +20,7 @@ type RemoteCursor = {
   anchor: number
   head: number
   file: string
+  fileHash?: string
   userId: string
   userName: string
   userColor: string
@@ -38,9 +39,18 @@ function sameRemoteCursor(a: RemoteCursor | undefined, b: RemoteCursor): boolean
     && a.anchor === b.anchor
     && a.head === b.head
     && a.file === b.file
+    && a.fileHash === b.fileHash
     && a.userId === b.userId
     && a.userName === b.userName
     && a.userColor === b.userColor
+}
+
+function hashText(text: string): string {
+  let hash = 2166136261
+  for (let index = 0; index < text.length; index++) {
+    hash = Math.imul(hash ^ text.charCodeAt(index), 16777619)
+  }
+  return `${text.length}:${hash >>> 0}`
 }
 
 class RemoteCursorWidget extends WidgetType {
@@ -186,13 +196,15 @@ function scheduleLocalCursorUpdate() {
 // Actualizar cursor local en el documento Automerge
 function updateLocalCursor(anchor: number, head: number) {
   if (!docHandle || activeFile.value !== docHandle.doc()?.activeFile) return
-  
+  const text = view.value?.state.doc.toString() ?? docHandle.doc()?.files[activeFile.value] ?? ''
+
   docHandle.change(d => {
     if (!d.cursors) d.cursors = {}
     d.cursors[currentUserId.value] = {
       anchor,
       head,
       file: activeFile.value,
+      fileHash: hashText(text),
       userId: currentUserId.value,
       userName: currentUserName.value,
       userColor: currentUserColor.value
@@ -264,7 +276,10 @@ const cursorDecorations = computed(() => {
     decoList.push(
       Decoration.widget({
         widget: new RemoteCursorWidget(cursor.userName, cursor.userColor),
-        side: 1,
+        // El cursor representa una posición antes del carácter siguiente.
+        // En el fin de línea, side: 1 lo dibuja después del salto y parece
+        // que estuviera en la línea siguiente.
+        side: -1,
       }).range(head)
     )
 
@@ -371,7 +386,9 @@ function createInitialState(text: string, extensions: any[] = []): EditorState {
   const defaultExtensions = [
     basicSetup,
     oneDark,
-    latex(),
+    // El cierre automático de entornos agrega \end{...} al editar \begin{...}.
+    // Desactivarlo evita insertar texto que el usuario no pidió.
+    latex({ autoCloseTags: false }),
     keymap.of([indentWithTab]),
     lineNumbers() // Añadir números de línea
   ]
@@ -395,10 +412,20 @@ function createEditorView(fileName: string) {
       if (update.docChanged) {
         const oldLength = update.startState.doc.length
         const newLength = update.state.doc.length
+        const oldFileHash = hashText(update.startState.doc.toString())
+        const newFileHash = hashText(update.state.doc.toString())
         const mappedCursors = { ...userCursors.value }
 
         for (const [userId, cursor] of Object.entries(mappedCursors)) {
+          // El cursor propio lo publica la selección real de CodeMirror;
+          // remapearlo acá lo adelanta un carácter y el eco posterior puede
+          // no restaurarlo si Automerge ya contenía ese mismo offset.
+          if (userId === currentUserId.value) continue
           if (cursor.file !== fileName) continue
+          // Un cursor puede llegar por Automerge antes que el cambio de texto.
+          // El hash indica si sus posiciones ya pertenecen al documento nuevo.
+          if (cursor.fileHash === newFileHash) continue
+          if (cursor.fileHash && cursor.fileHash !== oldFileHash) continue
           const mapPosition = (position: number) => {
             const oldPosition = Math.max(0, Math.min(oldLength, position))
             return Math.max(0, Math.min(newLength, update.changes.mapPos(oldPosition, 1)))
@@ -407,17 +434,22 @@ function createEditorView(fileName: string) {
             ...cursor,
             anchor: mapPosition(cursor.anchor),
             head: mapPosition(cursor.head),
+            fileHash: newFileHash,
           }
         }
 
         userCursors.value = mappedCursors
       }
 
-      if (!update.selectionSet || !update.view.hasFocus) return
+      if (!update.view.hasFocus || (!update.selectionSet && !update.docChanged)) return
 
       const previous = update.startState.selection.main
       const selection = update.state.selection.main
-      if (previous.anchor === selection.anchor && previous.head === selection.head) return
+      if (
+        !update.docChanged
+        && previous.anchor === selection.anchor
+        && previous.head === selection.head
+      ) return
 
       scheduleLocalCursorUpdate()
     }),
