@@ -857,11 +857,21 @@ onMounted(() => {
 </template>
 
 <style scoped>
+:global(#app:has(.editor-layout)) {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  border: 0;
+  text-align: left;
+}
+
 .editor-layout {
   display: flex;
   flex-direction: column;
   height: 100vh;
+  height: 100dvh;
   width: 100%;
+  min-width: 0;
   font-family: var(--sans, system-ui, sans-serif);
   background: var(--bg, #fff);
   color: var(--text, #08060d);
@@ -1034,6 +1044,7 @@ onMounted(() => {
   display: flex;
   flex: 1;
   min-height: 0;
+  min-width: 0;
 }
 
 .panel {
@@ -1043,8 +1054,14 @@ onMounted(() => {
   min-width: 0;
 }
 
+.files-sidebar {
+  flex: 0 0 220px;
+  border-right: 1px solid var(--border, #e5e4e7);
+}
+
 .editor-panel {
   flex: 1;
+  min-width: 0;
   border-right: 1px solid var(--border, #e5e4e7);
   overflow: hidden; /* CodeMirror maneja su propio scroll */
   min-height: 0; /* Crucial para que flex: 1 funcione correctamente en columnas */
@@ -1052,7 +1069,7 @@ onMounted(() => {
 
 .preview-panel {
   flex: 1;
-  min-width: 300px;
+  min-width: 0;
 }
 
 .panel-header {
@@ -1156,11 +1173,21 @@ onMounted(() => {
 }
 
 /* Responsive */
-@media (max-width: 1024px) {
+@media (max-width: 760px) {
   .main-content {
     flex-direction: column;
+    overflow: auto;
   }
   
+  .main-content > .files-sidebar {
+    flex: 0 0 auto;
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    border-right: 0;
+    border-bottom: 1px solid var(--border, #e5e4e7);
+  }
+
   .preview-panel {
     min-width: 0;
     min-height: 300px;
@@ -1175,6 +1202,14 @@ onMounted(() => {
     width: 100%;
     justify-content: center;
     margin-top: 8px;
+  }
+}
+
+@media (min-width: 761px) {
+  .files-sidebar,
+  .editor-panel,
+  .preview-panel {
+    height: 100%;
   }
 }
 
@@ -1311,28 +1346,6 @@ onMounted(() => {
 .file-delete:hover {
   background: #fee2e2;
   color: #dc2626;
-}
-
-@media (max-width: 1024px) {
-  .main-content {
-    flex-direction: column;
-  }
-  
-  .preview-panel {
-    min-width: 0;
-    min-height: 300px;
-  }
-  
-  .toolbar {
-    flex-wrap: wrap;
-  }
-  
-  .toolbar-center {
-    order: 3;
-    width: 100%;
-    justify-content: center;
-    margin-top: 8px;
-  }
 }
 
 /* Presence / Usuarios conectados */
