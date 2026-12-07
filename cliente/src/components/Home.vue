@@ -12,7 +12,6 @@ const creating = ref(false)
 // Tipo para el proyecto multi-archivo
 type ProjectData = {
   files: Record<string, string>
-  activeFile: string
 }
 
 // Crear nuevo documento en el servidor
@@ -35,8 +34,7 @@ async function crearNuevoDocumento() {
       files: {
         'main.tex': '\\documentclass{article}\n\\begin{document}\nHola Mundo desde main.tex!\n\\end{document}',
         'referencias.bib': '% Bibliografía BibTeX\n'
-      },
-      activeFile: 'main.tex'
+      }
     }
     const docHandle = repo.create<ProjectData>(initialProject)
     

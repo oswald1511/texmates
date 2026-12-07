@@ -33,7 +33,6 @@ type RemoteCursor = {
 // Tipo para el proyecto multi-archivo con cursors de colaboración
 type ProjectData = {
   files: Record<string, string>
-  activeFile: string
   // Cursors de colaboración: mapeado por userId a su posición actual
   cursors: Record<string, RemoteCursor>
 }
@@ -203,7 +202,7 @@ function scheduleLocalCursorUpdate() {
 
 // Actualizar cursor local en el documento Automerge
 function updateLocalCursor(anchor: number, head: number) {
-  if (!docHandle || activeFile.value !== docHandle.doc()?.activeFile) return
+  if (!docHandle) return
   const editorDoc = view.value?.state.doc
   const text = editorDoc?.toString() ?? docHandle.doc()?.files[activeFile.value] ?? ''
   const anchorLine = editorDoc?.lineAt(anchor)
@@ -352,7 +351,6 @@ function switchFile(fileName: string) {
   if (!docHandle || activeFile.value === fileName || projectFiles.value[fileName] === undefined) return
 
   activeFile.value = fileName
-  docHandle.change(d => { d.activeFile = fileName })
   projectFiles.value = { ...docHandle!.doc()!.files }
   createEditorView(fileName)
   updateLocalCursor(0, 0)
@@ -372,7 +370,6 @@ function createFile() {
   docHandle.change(d => {
     if (!d.files) d.files = {}
     d.files[name] = ''
-    d.activeFile = name
   })
 
   projectFiles.value = { ...docHandle.doc()!.files }
@@ -396,7 +393,6 @@ function deleteFile(name: string) {
   docHandle.change(d => {
     if (!d.files) d.files = {}
     delete d.files[name]
-    if (wasActiveFile) d.activeFile = 'main.tex'
     if (d.cursors && d.cursors[currentUserId.value]?.file === name) {
       delete d.cursors[currentUserId.value]
     }
@@ -639,7 +635,6 @@ async function initEditor() {
       console.log('  -> docHandle es null, creando documento nuevo...')
       docHandle = await repo.create<ProjectData>({
         files: { 'main.tex': '\\documentclass{article}\n\\begin{document}\n\\end{document}' },
-        activeFile: 'main.tex',
         cursors: {}
       } as ProjectData)
       console.log('✓ Documento creado:', docHandle.documentId)
@@ -659,11 +654,13 @@ async function initEditor() {
       attempts++
     }
 
-    // Inicializar projectFiles y activeFile desde el documento
+    // La selección de archivo es local a esta pantalla, no se comparte por Automerge.
     const initDoc = docHandle.doc()
     if (initDoc?.files) {
       projectFiles.value = { ...initDoc.files }
-      activeFile.value = initDoc.activeFile || 'main.tex'
+      activeFile.value = initDoc.files['main.tex'] !== undefined
+        ? 'main.tex'
+        : Object.keys(initDoc.files)[0] ?? 'main.tex'
       currentDoc.value = initDoc
       userCursors.value = { ...initDoc.cursors }
       if (!initDoc.cursors) {
@@ -694,12 +691,14 @@ async function initEditor() {
       userCursors.value = nextUserCursors
       queueMicrotask(refreshCursors)
 
-      const nextFile = doc.activeFile
-      if (nextFile && nextFile !== activeFile.value && projectFiles.value[nextFile] !== undefined) {
-        activeFile.value = nextFile
+      if (projectFiles.value[activeFile.value] === undefined) {
+        const fallbackFile = projectFiles.value['main.tex'] !== undefined
+          ? 'main.tex'
+          : Object.keys(projectFiles.value)[0] ?? 'main.tex'
+        activeFile.value = fallbackFile
         queueMicrotask(() => {
-          if (activeFile.value !== nextFile || docHandle?.doc()?.activeFile !== nextFile) return
-          createEditorView(nextFile)
+          if (activeFile.value !== fallbackFile || projectFiles.value[fallbackFile] === undefined) return
+          createEditorView(fallbackFile)
           updateLocalCursor(0, 0)
         })
       }
