@@ -2,9 +2,10 @@ import { Repo } from '@automerge/automerge-repo'
 import { NodeFSStorageAdapter } from '@automerge/automerge-repo-storage-nodefs'
 import { NodeWSServerAdapter } from '@automerge/automerge-repo-network-websocket'
 import { WebSocketServer } from 'ws'
-import { createServer } from 'http'
+import { createServer, IncomingMessage, ServerResponse } from 'http'
 import { dirname, join } from 'path'
 import { fileURLToPath } from 'url'
+import { compileLatex } from './compile.js'
 
 // Obtener el directorio del archivo actual
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -17,28 +18,95 @@ console.log('Almacenamiento en:', dataDir)
 const storageAdapter = new NodeFSStorageAdapter(dataDir)
 
 // Puerto en el que escuchará el servidor
-const PORT = process.env.PORT || 3001
+const PORT = parseInt(process.env.PORT || '3001', 10)
 
-// Crear el repositorio de Automerge
+// Servidor HTTP que maneja tanto WebSocket como REST API
+const httpServer = createServer(async (req: IncomingMessage, res: ServerResponse) => {
+  // CORS headers
+  res.setHeader('Access-Control-Allow-Origin', '*')
+  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS')
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
+
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204)
+    res.end()
+    return
+  }
+
+  // Endpoint de compilación LaTeX
+  if (req.url === '/api/compile' && req.method === 'POST') {
+    let body = ''
+    for await (const chunk of req) {
+      body += chunk
+    }
+
+    try {
+      const { files, mainFile } = JSON.parse(body)
+      if (!files || typeof files !== 'object') {
+        res.writeHead(400, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ success: false, error: 'Campo "files" requerido (object)' }))
+        return
+      }
+      if (!mainFile || typeof mainFile !== 'string') {
+        res.writeHead(400, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ success: false, error: 'Campo "mainFile" requerido (string)' }))
+        return
+      }
+      if (!files[mainFile]) {
+        res.writeHead(400, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ success: false, error: `Archivo principal "${mainFile}" no encontrado en files` }))
+        return
+      }
+
+      console.log('Compilando proyecto LaTeX...', Object.keys(files).join(', '))
+      const result = await compileLatex({ files, mainFile })
+
+      res.writeHead(result.success ? 200 : 500, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify(result))
+    } catch (error) {
+      console.error('Error en /api/compile:', error)
+      res.writeHead(500, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ success: false, error: 'Error interno del servidor' }))
+    }
+    return
+  }
+
+  // Health check
+  if (req.url === '/health' && req.method === 'GET') {
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify({ status: 'ok' }))
+    return
+  }
+
+  // 404 para otras rutas
+  res.writeHead(404, { 'Content-Type': 'application/json' })
+  res.end(JSON.stringify({ error: 'Not found' }))
+})
+
+// WebSocket server para Automerge
+const wsServer = new WebSocketServer({ server: httpServer })
+const wss = new NodeWSServerAdapter(wsServer)
+
+// Crear el repositorio de Automerge con el adaptador de red
 const repo = new Repo({
-  // Configuración del almacén local
   storage: storageAdapter,
-  // Adaptador de red WebSocket
-  network: [],
+  network: [wss],
 })
 
-// Servidor WebSocket para la red de Automerge
-const wss = new NodeWSServerAdapter(new WebSocketServer({ port: PORT }))
-
-// Agregar el adaptador de red al repo
-repo.networkSubsystem.addNetworkAdapter(wss)
-
-// Log cuando se conecta un cliente
-wss.on('client-message', (message) => {
-  console.log('Mensaje del cliente:', message.type)
+// Log básico de conexión
+wsServer.on('connection', (socket) => {
+  console.log('Cliente WebSocket conectado:', socket.url)
 })
 
-console.log(`Servidor Automerge escuchando en el puerto ${PORT}`)
+wsServer.on('error', (err) => {
+  console.error('WebSocket error:', err)
+})
+
+httpServer.listen(PORT, () => {
+  console.log(`Servidor HTTP + WebSocket escuchando en el puerto ${PORT}`)
+  console.log(`  WebSocket: ws://localhost:${PORT}`)
+  console.log(`  REST API:  http://localhost:${PORT}/api/compile`)
+})
 
 // Exportar para testing
-export { repo, wss }
+export { repo, wss, httpServer }

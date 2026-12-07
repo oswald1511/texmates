@@ -18,9 +18,11 @@
   "author": "Proyecto Universidad FIUBA",
   "license": "ISC",
   "dependencies": {
-    "@automerge/automerge-repo": "^1.0.19",
-    "@automerge/automerge-repo-network-websocket": "^1.0.19",
-    "@automerge/automerge-repo-storage-nodefs": "^1.0.19",
+    "@automerge/automerge": "^3.5.0",
+    "@automerge/automerge-repo": "^2.6.0-alpha.3",
+    "@automerge/automerge-repo-network-websocket": "^2.6.0-alpha.3",
+    "@automerge/automerge-repo-storage-nodefs": "^2.6.0-alpha.3",
+    "node-tectonic": "^1.1.0",
     "ws": "^8.23.0"
   },
   "devDependencies": {

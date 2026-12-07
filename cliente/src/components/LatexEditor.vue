@@ -1,33 +1,292 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, onMounted, onUnmounted, computed } from 'vue'
 import { EditorView, basicSetup } from 'codemirror'
 import { oneDark } from '@codemirror/theme-one-dark'
+import { latex } from 'codemirror-lang-latex'
 import { indentWithTab } from '@codemirror/commands'
+import { keymap } from '@codemirror/view'
 import { EditorState } from '@codemirror/state'
-import { Repo, type DocHandle as RepoDocHandle } from '@automerge/automerge-repo'
+import { Decoration, WidgetType } from '@codemirror/view'
+import { lineNumbers } from '@codemirror/view'
+import { 
+  Repo, 
+  type DocHandle as RepoDocHandle
+} from '@automerge/automerge-repo'
 import { BrowserWebSocketClientAdapter } from '@automerge/automerge-repo-network-websocket'
-import { automergeSyncPlugin } from '@automerge/automerge-codemirror'
-import type { DocHandle } from '@automerge/automerge-codemirror'
+import { automergeSyncPlugin, type DocHandle as CodeMirrorDocHandle } from '@automerge/automerge-codemirror'
 
-// Tipo para el documento
-type DocData = {
-  text: string
+// Tipo para cursor remoto
+type RemoteCursor = {
+  anchor: number
+  head: number
+  file: string
+  userId: string
+  userName: string
+  userColor: string
+}
+
+// Tipo para el proyecto multi-archivo con cursors de colaboración
+type ProjectData = {
+  files: Record<string, string>
+  activeFile: string
+  // Cursors de colaboración: mapeado por userId a su posición actual
+  cursors: Record<string, RemoteCursor>
+}
+
+class RemoteCursorWidget extends WidgetType {
+  private readonly userName: string
+  private readonly userColor: string
+
+  constructor(userName: string, userColor: string) {
+    super()
+    this.userName = userName
+    this.userColor = userColor
+  }
+
+  eq(other: WidgetType): boolean {
+    return other instanceof RemoteCursorWidget
+      && other.userName === this.userName
+      && other.userColor === this.userColor
+  }
+
+  toDOM(): HTMLElement {
+    const wrapper = document.createElement('span')
+    wrapper.setAttribute('aria-label', `Cursor de ${this.userName}`)
+    wrapper.title = this.userName
+    Object.assign(wrapper.style, {
+      display: 'inline-block',
+      position: 'relative',
+      width: '0',
+      height: '1.2em',
+      verticalAlign: 'text-bottom',
+      zIndex: '2',
+    })
+
+    const caret = document.createElement('span')
+    Object.assign(caret.style, {
+      position: 'absolute',
+      inset: '0 auto 0 0',
+      borderLeft: `2px solid ${this.userColor}`,
+    })
+
+    const label = document.createElement('span')
+    label.textContent = this.userName
+    Object.assign(label.style, {
+      position: 'absolute',
+      left: '-1px',
+      bottom: '100%',
+      padding: '1px 5px',
+      borderRadius: '3px 3px 3px 0',
+      backgroundColor: this.userColor,
+      color: '#fff',
+      font: '10px/1.4 system-ui, sans-serif',
+      whiteSpace: 'nowrap',
+      pointerEvents: 'none',
+    })
+
+    wrapper.append(caret, label)
+    return wrapper
+  }
+}
+
+// Generar ID único de usuario (persistir en localStorage)
+function getUserId(): string {
+  let userId = localStorage.getItem('texmates-user-id')
+  if (!userId) {
+    userId = 'user-' + Math.random().toString(36).substring(2, 10)
+    localStorage.setItem('texmates-user-id', userId)
+  }
+  return userId
+}
+
+// Generar nombre de usuario
+function getUserName(): string {
+  let userName = localStorage.getItem('texmates-user-name')
+  if (!userName) {
+    userName = 'Usuario ' + Math.random().toString(36).substring(2, 6).toUpperCase()
+    localStorage.setItem('texmates-user-name', userName)
+  }
+  return userName
+}
+
+// Generar color único basado en userId
+function getUserColor(userId: string): string {
+  let hash = 0
+  for (let i = 0; i < userId.length; i++) {
+    hash = userId.charCodeAt(i) + ((hash << 5) - hash)
+  }
+
+  const hue = Math.abs(hash) % 360
+  const saturation = 0.72
+  const lightness = 0.38
+  const chroma = (1 - Math.abs(2 * lightness - 1)) * saturation
+  const hueSegment = hue / 60
+  const secondary = chroma * (1 - Math.abs((hueSegment % 2) - 1))
+  const match = lightness - chroma / 2
+  const channels = hueSegment < 1 ? [chroma, secondary, 0]
+    : hueSegment < 2 ? [secondary, chroma, 0]
+    : hueSegment < 3 ? [0, chroma, secondary]
+    : hueSegment < 4 ? [0, secondary, chroma]
+    : hueSegment < 5 ? [secondary, 0, chroma]
+    : [chroma, 0, secondary]
+
+  return `#${channels.map(channel => Math.round((channel + match) * 255).toString(16).padStart(2, '0')).join('')}`
 }
 
 // Estado del componente
-const editor = ref<HTMLDivElement>(null)
+const editor = ref<HTMLDivElement | null>(null)
+const preview = ref<HTMLIFrameElement | null>(null)
 const view = ref<EditorView | null>(null)
 const docId = ref<string>('')
+const activeFile = ref<string>('main.tex')
+const projectFiles = ref<Record<string, string>>({})
+// Lista reactiva de nombres de archivos
+const fileNames = computed(() => Object.keys(projectFiles.value))
+const isCompiling = ref(false)
+const compileError = ref<string | null>(null)
+const compileLog = ref<string | null>(null)
+const showFullLog = ref(false)
+const showPreview = ref(true) // toggle para mostrar/ocultar preview
+
+// Awareness / Presencia
+const currentUserId = ref(getUserId())
+const currentUserName = ref(getUserName())
+const currentUserColor = ref(getUserColor(currentUserId.value))
+
+// Computed para el template (evita problemas de typing de refs en template)
+const currentUserNameDisplay = computed(() => currentUserName.value)
+const currentUserColorDisplay = computed(() => currentUserColor.value)
+
+// Ref reactiva para el documento actual (para reactividad de computed)
+const currentDoc = ref<ProjectData | null>(null)
+
+// Actualizar cursor local en el documento Automerge
+function updateLocalCursor(anchor: number, head: number) {
+  if (!docHandle || activeFile.value !== docHandle.doc()?.activeFile) return
+  
+  docHandle.change(d => {
+    if (!d.cursors) d.cursors = {}
+    d.cursors[currentUserId.value] = {
+      anchor,
+      head,
+      file: activeFile.value,
+      userId: currentUserId.value,
+      userName: currentUserName.value,
+      userColor: currentUserColor.value
+    }
+  })
+}
+
+// Eliminar cursor local al desmontar o cambiar de archivo
+function clearLocalCursor() {
+  if (!docHandle) return
+  
+  docHandle.change(d => {
+    if (d.cursors && d.cursors[currentUserId.value]) {
+      delete d.cursors[currentUserId.value]
+    }
+  })
+}
+
+// Estado de cursors por usuario (clave: userId)
+const userCursors = ref<Record<string, { 
+  anchor: number, 
+  head: number, 
+  file: string,
+  userId: string,
+  userName: string, 
+  userColor: string 
+}>>({})
+
+// Computed: usuarios remotos conectados (excluyendo al actual)
+const connectedUsers = computed(() => {
+  return Object.values(userCursors.value).filter(c => c.userId !== currentUserId.value)
+})
+
+// Obtener iniciales del nombre
+function getInitials(name: string): string {
+  return name.split(' ').map(n => n[0]).join('').toUpperCase().substring(0, 2)
+}
+
+// Generar color con transparencia para cursor remoto
+function getRgba(color: string, alpha: number = 0.3): string {
+  // Si el color ya es rgba/rgb, ajustamos el alpha
+  if (color.startsWith('rgba')) {
+    return color.replace(/rgba\([^)]+\)/, `rgba(${color.match(/\d+/g)?.slice(0, 3).join(', ')}, ${alpha})`)
+  }
+  if (color.startsWith('rgb')) {
+    return color.replace(/rgb\([^)]+\)/, `rgba(${color.match(/\d+/g)?.join(', ')}, ${alpha})`)
+  }
+  // Si es hex, convertimos a rgba
+  const hex = color.replace('#', '')
+  const r = parseInt(hex.substring(0, 2), 16)
+  const g = parseInt(hex.substring(2, 4), 16)
+  const b = parseInt(hex.substring(4, 6), 16)
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`
+}
+
+// Computed reactivo que depende de las refs
+const cursorDecorations = computed(() => {
+  const docState = currentDoc.value
+  if (!docState || !docState.cursors) {
+    return Decoration.none
+  }
+  
+  const currentFile = activeFile.value
+  const myUserId = currentUserId.value
+  
+  const decoList: any[] = []
+  
+  Object.entries(docState.cursors as Record<string, RemoteCursor>).forEach(([userId, cursor]) => {
+    if (userId === myUserId) return // No mostrar propio cursor
+    if (cursor.file !== currentFile) return // Solo mostrar cursors del archivo actual
+    
+    const fileLength = docState.files[currentFile]?.length ?? 0
+    const anchor = Math.max(0, Math.min(fileLength, cursor.anchor))
+    const head = Math.max(0, Math.min(fileLength, cursor.head))
+
+    decoList.push(
+      Decoration.widget({
+        widget: new RemoteCursorWidget(cursor.userName, cursor.userColor),
+        side: 1,
+      }).range(head)
+    )
+
+    if (anchor !== head) {
+      const selectionDeco = Decoration.mark({
+        class: 'remote-cursor',
+        attributes: {
+          'style': `background-color: ${getRgba(cursor.userColor, 0.2)}; border: 1px solid ${cursor.userColor}; position: relative;`
+        }
+      })
+      decoList.push(selectionDeco.range(Math.min(anchor, head), Math.max(anchor, head)))
+    }
+  })
+  
+  return Decoration.set(decoList, true)
+})
+
+// Plugin que devuelve las decorations
+// Nota: Este plugin necesita actualizarse cuando cambian los cursors
+// Se usa en conjunto con refreshCursors en el handler de cambios remotos
+const remoteCursorsPlugin = EditorView.decorations.of((_view: EditorView) => cursorDecorations.value)
+
+// Función para forzar actualización de cursores en el editor
+// Usamos un transaction con changes vacías para forzar el re-render
+function refreshCursors() {
+  if (view.value) {
+    const state = view.value.state
+    // Dispatch un transaction sin cambios para forzar el re-render
+    view.value.dispatch({
+      selection: { anchor: state.selection.main.anchor, head: state.selection.main.head }
+    })
+  }
+}
 
 let repo: Repo | null = null
-let docHandle: RepoDocHandle<DocData> | null = null
-
-// Función para convertir un DocHandle de automerge-repo 1.0 al formato que espera el plugin
-function makeHandle<T>(h: RepoDocHandle<T>): DocHandle<T> {
-  return Object.assign({}, h, {
-    doc: () => h.docSync(),
-  }) as DocHandle<T>
-}
+let docHandle: RepoDocHandle<ProjectData> | null = null
+let removeDocChangeListener: (() => void) | null = null
+let pdfBlobUrl: string | null = null
 
 // Obtener el docId de la URL
 function getDocIdFromUrl(): string {
@@ -36,16 +295,187 @@ function getDocIdFromUrl(): string {
   return match ? match[1] : ''
 }
 
+// Cambiar el archivo activo. El plugin sincroniza el texto de cada archivo por su ruta Automerge.
+function switchFile(fileName: string) {
+  if (!docHandle || activeFile.value === fileName || projectFiles.value[fileName] === undefined) return
+
+  activeFile.value = fileName
+  docHandle.change(d => { d.activeFile = fileName })
+  projectFiles.value = { ...docHandle!.doc()!.files }
+  createEditorView(fileName)
+  updateLocalCursor(0, 0)
+}
+
+// Crear un nuevo archivo
+function createFile() {
+  const name = prompt('Nombre del nuevo archivo (ej: capitulo1.tex):')
+  if (!name || !docHandle) return
+
+  if (projectFiles.value[name] !== undefined) {
+    alert('El archivo ya existe')
+    return
+  }
+
+  activeFile.value = name
+  docHandle.change(d => {
+    if (!d.files) d.files = {}
+    d.files[name] = ''
+    d.activeFile = name
+  })
+
+  projectFiles.value = { ...docHandle.doc()!.files }
+  createEditorView(name)
+  updateLocalCursor(0, 0)
+}
+
+// Eliminar un archivo
+function deleteFile(name: string) {
+  if (name === 'main.tex') {
+    alert('No se puede eliminar el archivo principal (main.tex)')
+    return
+  }
+
+  if (!confirm(`¿Estás seguro de eliminar ${name}?`)) return
+  if (!docHandle) return
+
+  const wasActiveFile = activeFile.value === name
+  if (wasActiveFile) activeFile.value = 'main.tex'
+
+  docHandle.change(d => {
+    if (!d.files) d.files = {}
+    delete d.files[name]
+    if (wasActiveFile) d.activeFile = 'main.tex'
+    if (d.cursors && d.cursors[currentUserId.value]?.file === name) {
+      delete d.cursors[currentUserId.value]
+    }
+  })
+
+  projectFiles.value = { ...docHandle.doc()!.files }
+  if (wasActiveFile) {
+    createEditorView('main.tex')
+    updateLocalCursor(0, 0)
+  }
+}
+
 // Crear un estado inicial del editor
-function createInitialState(text: string): EditorState {
+function createInitialState(text: string, extensions: any[] = []): EditorState {
+  const defaultExtensions = [
+    basicSetup,
+    oneDark,
+    latex(),
+    keymap.of([indentWithTab]),
+    lineNumbers() // Añadir números de línea
+  ]
   return EditorState.create({
     doc: text,
-    extensions: [
-      basicSetup,
-      oneDark,
-      indentWithTab,
-    ]
+    extensions: [...defaultExtensions, ...extensions]
   })
+}
+
+function createEditorView(fileName: string) {
+  if (!editor.value || !docHandle) return
+
+  view.value?.destroy()
+  const state = createInitialState(projectFiles.value[fileName] || '', [
+    remoteCursorsPlugin,
+    automergeSyncPlugin({
+      handle: docHandle as unknown as CodeMirrorDocHandle<unknown>,
+      path: ['files', fileName],
+    }),
+  ])
+  const newView = new EditorView({ state, parent: editor.value })
+  view.value = newView
+  newView.contentDOM.focus()
+
+  newView.dom.addEventListener('selectionchange', () => {
+    if (view.value !== newView) return
+    const selection = newView.state.selection.main
+    updateLocalCursor(selection.anchor, selection.head)
+  })
+}
+
+// Compilar LaTeX llamando al servidor
+async function compileLatex() {
+  if (!view.value) return
+  
+  isCompiling.value = true
+  compileError.value = null
+  compileLog.value = null
+  showFullLog.value = false
+
+  const filesForCompile = {
+    ...projectFiles.value,
+    [activeFile.value]: view.value.state.doc.toString(),
+  }
+
+  try {
+    const protocol = window.location.protocol === 'https:' ? 'https:' : 'http:'
+    const apiUrl = `${protocol}//${window.location.hostname}:3001/api/compile`
+    
+    const response = await fetch(apiUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ 
+        files: filesForCompile,
+        mainFile: activeFile.value 
+      })
+    })
+
+    const result = await response.json()
+
+    if (result.success && result.pdfBase64) {
+      // Limpiar URL anterior si existe
+      if (pdfBlobUrl) {
+        URL.revokeObjectURL(pdfBlobUrl)
+      }
+      // Convertir base64 a blob URL
+      const binaryString = atob(result.pdfBase64)
+      const bytes = new Uint8Array(binaryString.length)
+      for (let i = 0; i < binaryString.length; i++) {
+        bytes[i] = binaryString.charCodeAt(i)
+      }
+      const blob = new Blob([bytes], { type: 'application/pdf' })
+      pdfBlobUrl = URL.createObjectURL(blob)
+      
+      // Actualizar iframe
+      if (preview.value) {
+        preview.value.src = pdfBlobUrl
+      }
+      compileError.value = null
+    } else {
+      compileError.value = result.error || 'Error desconocido en la compilación'
+      compileLog.value = result.log || ''
+      console.error('Compile error:', result.log)
+    }
+  } catch (error) {
+    compileError.value = error instanceof Error ? error.message : 'Error de conexión con el servidor'
+    console.error('Error compilando:', error)
+  } finally {
+    isCompiling.value = false
+  }
+}
+
+// Toggle preview panel
+function togglePreview() {
+  showPreview.value = !showPreview.value
+}
+
+// Limpiar blob URL al desmontar
+function cleanup() {
+  if (pdfBlobUrl) {
+    URL.revokeObjectURL(pdfBlobUrl)
+    pdfBlobUrl = null
+  }
+}
+
+// Obtener icono según extensión del archivo
+function getFileIcon(fileName: string): string {
+  if (fileName.endsWith('.tex')) return '📄'
+  if (fileName.endsWith('.bib')) return '📚'
+  if (fileName.endsWith('.cls') || fileName.endsWith('.sty')) return '⚙️'
+  if (fileName.match(/\.(png|jpg|jpeg|gif|svg)$/i)) return '🖼️'
+  if (fileName.endsWith('.pdf')) return '📕'
+  return '📝'
 }
 
 // Inicializar el editor
@@ -64,60 +494,119 @@ async function initEditor() {
   console.log('Creando Repo con WebSocket...')
   
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-  const wsUrl = `${protocol}//${window.location.host}:3001`
+  const wsUrl = `${protocol}//${window.location.hostname}:3001`
   console.log('WebSocket URL:', wsUrl)
   
-  repo = new Repo({
-    network: [
-      new BrowserWebSocketClientAdapter(wsUrl)
-    ]
-  })
-
-  // Buscar el documento existente
+  // Crear el adapter de red
+  const networkAdapter = new BrowserWebSocketClientAdapter(wsUrl)
+  
   try {
-    docHandle = await repo.find<DocData>(id)
-    console.log('Documento encontrado:', docHandle.docSync()?.text)
-  } catch (e) {
-    // Si no existe, creamos uno nuevo con un ID generado
-    docHandle = repo.create<DocData>({ text: '# ' + id + '\n\\documentclass{article}\n\\begin{document}\nHello World\n\\end{document}' })
-    console.log('Documento creado con nuevo ID:', docHandle.url)
-  }
+    repo = new Repo({
+      network: [networkAdapter]
+    })
 
-  // Convertir el handle al formato que espera el plugin
-  const codemirrorHandle = makeHandle(docHandle)
+    // Esperar a que la conexión WebSocket esté lista antes de buscar el documento
+    console.log('Esperando conexión WebSocket...')
+    await networkAdapter.whenReady()
+    console.log('✓ Conexión WebSocket establecida')
 
-  // Crear el estado inicial del editor
-  const state = createInitialState(docHandle.docSync().text)
-
-  const newView = new EditorView({
-    state,
-    parent: editor.value!,
-    extensions: [
-      automergeSyncPlugin({
-        handle: codemirrorHandle,
-        path: [],
-      }),
-    ],
-  })
-
-  view.value = newView
-
-  // Sincronizar el documento con el editor (cuando cambia el documento, actualizar el editor)
-  docHandle!.on('change', (payload) => {
-    console.log('Documento actualizado')
-    const newText = payload.doc.text
-    // Actualizar el editor
-    if (view.value) {
-      view.value.dispatch({
-        changes: { from: 0, to: view.value.state.doc.length, insert: newText }
-      })
+    // Intentar encontrar el documento existente
+    console.log('Buscando documento existente con ID:', id)
+    
+    console.log(`repo.find(automerge:${id})`)
+    
+    // En automerge-repo v2 alpha, find() devuelve un documento que puede estar vide o sin sincronizar
+    // No lanza error, así que manejamos el caso de campo vacío
+    docHandle = await repo.find<ProjectData>(`automerge:${id}` as any)
+    console.log('✓ repo.find() completado, docHandle:', !!docHandle)
+    
+    if (!docHandle) {
+      console.log('  -> docHandle es null, creando documento nuevo...')
+      docHandle = await repo.create<ProjectData>({
+        files: { 'main.tex': '\\documentclass{article}\n\\begin{document}\n\\end{document}' },
+        activeFile: 'main.tex',
+        cursors: {}
+      } as ProjectData)
+      console.log('✓ Documento creado:', docHandle.documentId)
     }
-  })
+    
+    // Esperar a que el documento esté listo (tiene archivos o es nuevo)
+    let attempts = 0
+    const maxAttempts = 20
+    while (attempts < maxAttempts) {
+      const doc = docHandle.doc()
+      if (doc && (doc.files || (doc as any).text)) {
+        console.log('✓ Documento listo después de', attempts, 'intentos')
+        break
+      }
+      console.log('  Esperando documento listo..., intento', attempts + 1)
+      await new Promise(resolve => setTimeout(resolve, 100))
+      attempts++
+    }
+
+    // Inicializar projectFiles y activeFile desde el documento
+    const initDoc = docHandle.doc()
+    if (initDoc?.files) {
+      projectFiles.value = { ...initDoc.files }
+      activeFile.value = initDoc.activeFile || 'main.tex'
+      currentDoc.value = initDoc
+      userCursors.value = { ...initDoc.cursors }
+      if (!initDoc.cursors) {
+        docHandle.change(d => { d.cursors = {} })
+      }
+    }
+
+    // El plugin aplica transacciones de CodeMirror a Automerge y reconcilia cambios remotos.
+    const handleChange = (payload: any) => {
+      const doc = payload.doc
+      if (!doc?.files) return
+
+      projectFiles.value = { ...doc.files }
+      currentDoc.value = doc
+
+      if (doc.cursors) {
+        userCursors.value = { ...doc.cursors }
+        queueMicrotask(refreshCursors)
+      }
+
+      const nextFile = doc.activeFile
+      if (nextFile && nextFile !== activeFile.value && projectFiles.value[nextFile] !== undefined) {
+        activeFile.value = nextFile
+        queueMicrotask(() => {
+          if (activeFile.value !== nextFile || docHandle?.doc()?.activeFile !== nextFile) return
+          createEditorView(nextFile)
+          updateLocalCursor(0, 0)
+        })
+      }
+    }
+    docHandle.on('change', handleChange)
+    removeDocChangeListener = () => docHandle?.off('change', handleChange)
+
+    if (!editor.value) {
+      console.error('Editor element not found')
+      return
+    }
+
+    createEditorView(activeFile.value)
+    updateLocalCursor(0, 0)
+    refreshCursors()
+    console.log('✓ Editor inicializado correctamente')
+  } catch (error) {
+    console.error('Error al inicializar el editor:', error)
+  }
 }
 
 // Limpiar al desmontar
 onUnmounted(() => {
-  view.value?.destroy()
+  const editorView = view.value
+  view.value = null
+  editorView?.destroy()
+  removeDocChangeListener?.()
+  removeDocChangeListener = null
+  if (docHandle) {
+    clearLocalCursor()
+  }
+  cleanup()
 })
 
 onMounted(() => {
@@ -126,17 +615,686 @@ onMounted(() => {
 </script>
 
 <template>
-  <div ref="editor" class="editor-container">
-    <div style="position: absolute; top: 10px; left: 10px; color: yellow; z-index: 100;">
-      Documento: {{ docId }}
+  <div class="editor-layout">
+    <!-- Toolbar -->
+    <div class="toolbar">
+      <div class="toolbar-left">
+        <span class="doc-id">Documento: {{ docId }}</span>
+      </div>
+      <div class="toolbar-center">
+        <button 
+          class="btn btn-primary" 
+          @click="compileLatex" 
+          :disabled="isCompiling"
+        >
+          <span v-if="isCompiling" class="spinner"></span>
+          {{ isCompiling ? 'Compilando...' : 'Compilar PDF' }}
+        </button>
+        <button class="btn btn-secondary" @click="togglePreview">
+          {{ showPreview ? 'Ocultar Preview' : 'Mostrar Preview' }}
+        </button>
+      </div>
+      <div class="toolbar-right">
+        <span class="sync-status">● Conectado</span>
+        <!-- Presence / Usuarios conectados -->
+        <div class="presence-avatars" v-if="connectedUsers.length > 0">
+          <div 
+            v-for="cursor in connectedUsers" 
+            :key="cursor.userId"
+            class="presence-avatar"
+            :style="{ backgroundColor: cursor.userColor }"
+            :title="`${cursor.userName}`"
+          >
+            {{ getInitials(cursor.userName) }}
+            <span class="presence-indicator" :style="{ backgroundColor: cursor.userColor }"></span>
+          </div>
+        </div>
+        <!-- Usuario actual -->
+        <div class="presence-avatar current-user" :style="{ backgroundColor: currentUserColorDisplay }" :title="currentUserNameDisplay + ' (tú)'">
+          {{ getInitials(currentUserNameDisplay) }}
+          <span class="presence-indicator" :style="{ backgroundColor: currentUserColorDisplay }"></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Error banner -->
+    <div v-if="compileError" class="error-banner">
+      <div class="error-header">
+        <span>Error de compilación</span>
+        <button class="btn btn-small" @click="compileError = null; compileLog = null">Cerrar</button>
+      </div>
+      <pre class="error-message">{{ compileError }}</pre>
+      <div v-if="compileLog" class="error-log">
+        <div @click="showFullLog = !showFullLog" class="log-toggle">
+          {{ showFullLog ? 'Ocultar log completo' : 'Ver log completo' }}
+        </div>
+        <pre v-show="showFullLog">{{ compileLog }}</pre>
+      </div>
+    </div>
+
+    <!-- Main content: Files Sidebar + Editor + Preview -->
+    <div class="main-content">
+      <!-- Files Sidebar -->
+      <div class="panel files-sidebar">
+        <div class="panel-header">
+          Archivos
+          <button class="btn btn-small btn-secondary" @click="createFile" title="Nuevo archivo">+</button>
+        </div>
+        <div class="files-list">
+          <div 
+            v-for="fileName in fileNames"
+            :key="fileName"
+            class="file-item"
+            :class="{ active: activeFile === fileName }"
+            @click="switchFile(fileName)"
+            @contextmenu.prevent="deleteFile(fileName)"
+            @mouseenter="console.log('Mouseenter:', fileName)"
+            style="cursor: pointer; padding: 8px; border: 1px solid transparent; transition: background 0.15s;"
+          >
+            <span class="file-icon" style="user-select: text;">{{ getFileIcon(fileName) }}</span>
+            <span class="file-name" style="user-select: text;">{{ fileName }}</span>
+            <span v-if="fileName === 'main.tex'" class="file-main-badge">main</span>
+            <span v-if="fileName !== 'main.tex'" class="file-delete" @click.stop="deleteFile(fileName)" title="Eliminar">×</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Editor Panel -->
+      <div class="panel editor-panel">
+        <div class="panel-header">
+          Editor LaTeX: {{ activeFile }}
+        </div>
+        <div ref="editor" class="editor-container"></div>
+      </div>
+
+      <!-- Preview Panel -->
+      <div v-if="showPreview" class="panel preview-panel">
+        <div class="panel-header">
+          Vista Previa PDF
+          <button class="btn btn-small" @click="compileLatex" :disabled="isCompiling">
+            {{ isCompiling ? '⏳' : '🔄' }}
+          </button>
+        </div>
+        <div class="preview-container">
+          <iframe 
+            ref="preview" 
+            class="pdf-preview" 
+            :src="pdfBlobUrl || 'about:blank'"
+            title="PDF Preview"
+          />
+          <div v-if="!pdfBlobUrl && !isCompiling" class="preview-placeholder">
+            <p>Presiona "Compilar PDF" para generar la vista previa</p>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 </template>
 
 <style scoped>
-.editor-container {
-  width: 100%;
+.editor-layout {
+  display: flex;
+  flex-direction: column;
   height: 100vh;
-  font-family: monospace;
+  width: 100%;
+  font-family: var(--sans, system-ui, sans-serif);
+  background: var(--bg, #fff);
+  color: var(--text, #08060d);
+}
+
+/* Toolbar */
+.toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 16px;
+  background: var(--code-bg, #f4f3ec);
+  border-bottom: 1px solid var(--border, #e5e4e7);
+  flex-shrink: 0;
+  gap: 16px;
+}
+
+.toolbar-left, .toolbar-center, .toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.toolbar-center {
+  flex: 1;
+  justify-content: center;
+}
+
+.doc-id {
+  font-family: var(--mono, monospace);
+  font-size: 13px;
+  color: var(--text-h, #08060d);
+  background: var(--bg, #fff);
+  padding: 4px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--border, #e5e4e7);
+}
+
+.sync-status {
+  font-size: 12px;
+  color: #22c55e;
+  font-family: var(--mono, monospace);
+}
+
+/* Buttons */
+.btn {
+  padding: 8px 16px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  background: var(--accent, #aa3bff);
+  color: white;
+  border-color: var(--accent, #aa3bff);
+}
+
+.btn-primary:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+
+.btn-secondary {
+  background: var(--social-bg, rgba(244, 243, 236, 0.5));
+  color: var(--text-h, #08060d);
+  border-color: var(--border, #e5e4e7);
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background: var(--accent-bg, rgba(170, 59, 255, 0.1));
+  border-color: var(--accent-border, rgba(170, 59, 255, 0.5));
+}
+
+.btn-small {
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+.spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid rgba(255,255,255,0.3);
+  border-top-color: white;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+/* Error Banner */
+.error-banner {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 8px;
+  padding: 12px 16px;
+  margin: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.error-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-weight: 600;
+  color: #dc2626;
+}
+
+.error-message {
+  margin: 0;
+  font-family: var(--mono, monospace);
+  font-size: 13px;
+  color: #dc2626;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 150px;
+  overflow: auto;
+}
+
+.error-log {
+  border-top: 1px solid #fecaca;
+  padding-top: 8px;
+  margin-top: 4px;
+}
+
+.log-toggle {
+  cursor: pointer;
+  color: #dc2626;
+  font-size: 12px;
+  text-decoration: underline;
+  user-select: none;
+}
+
+.log-toggle:hover {
+  color: #b91c1c;
+}
+
+.error-log pre {
+  margin: 8px 0 0;
+  font-family: var(--mono, monospace);
+  font-size: 11px;
+  color: #7f1d1d;
+  background: #fff;
+  border: 1px solid #fecaca;
+  border-radius: 4px;
+  padding: 8px;
+  max-height: 300px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* Main Content - Split View */
+.main-content {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg, #fff);
+  min-width: 0;
+}
+
+.editor-panel {
+  flex: 1;
+  border-right: 1px solid var(--border, #e5e4e7);
+  overflow: hidden; /* CodeMirror maneja su propio scroll */
+  min-height: 0; /* Crucial para que flex: 1 funcione correctamente en columnas */
+}
+
+.preview-panel {
+  flex: 1;
+  min-width: 300px;
+}
+
+.panel-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 12px;
+  background: var(--code-bg, #f4f3ec);
+  border-bottom: 1px solid var(--border, #e5e4e7);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-h, #08060d);
+  flex-shrink: 0;
+}
+
+/* Editor Container - CodeMirror native structure reset */
+.editor-container {
+  display: flex !important;
+  flex-direction: column !important;
+  height: 100% !important;
+  width: 100% !important;
+  overflow: hidden !important;
+}
+
+.editor-container :deep(.cm-editor) {
+  height: 100% !important;
+  flex: 1 1 auto !important;
+}
+
+.editor-container :deep(.cm-scroller) {
+  height: 100% !important;
+  overflow: auto !important;
+  font-family: var(--mono, ui-monospace, Consolas, monospace);
+  line-height: 1.4;
+  text-align: left !important;
+}
+
+.editor-container :deep(.cm-content) {
+  padding: 12px 16px !important;
+  caret-color: var(--text, #abb2bf) !important;
+  text-align: left !important;
+}
+
+.editor-container :deep(.cm-line) {
+  text-align: left !important;
+}
+
+/* Line numbers / gutter styles */
+.editor-container :deep(.cm-gutters) {
+  background: var(--code-bg, #f4f3ec) !important;
+  border-right: 1px solid var(--border, #e5e4e7) !important;
+  padding: 0 8px !important;
+}
+
+.editor-container :deep(.cm-lineNumbers .cm-gutterElement) {
+  color: var(--text, #6b6375) !important;
+  padding-right: 12px !important;
+  font-size: 12px !important;
+  font-family: var(--mono, ui-monospace, Consolas, monospace) !important;
+  user-select: none !important;
+}
+
+/* Dark mode for gutters */
+@media (prefers-color-scheme: dark) {
+  .editor-container :deep(.cm-gutters) {
+    background: #1e1e2e !important;
+    border-right: 1px solid #313244 !important;
+  }
+  
+  .editor-container :deep(.cm-lineNumbers .cm-gutterElement) {
+    color: #6c7086 !important;
+  }
+}
+
+/* Preview Container */
+.preview-container {
+  flex: 1;
+  position: relative;
+  min-height: 0;
+  background: #f0f0f0;
+}
+
+.pdf-preview {
+  width: 100%;
+  height: 100%;
+  border: none;
+  background: white;
+  display: block;
+}
+
+.preview-placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text, #6b6375);
+  font-size: 14px;
+  text-align: center;
+  padding: 24px;
+}
+
+/* Responsive */
+@media (max-width: 1024px) {
+  .main-content {
+    flex-direction: column;
+  }
+  
+  .preview-panel {
+    min-width: 0;
+    min-height: 300px;
+  }
+  
+  .toolbar {
+    flex-wrap: wrap;
+  }
+  
+  .toolbar-center {
+    order: 3;
+    width: 100%;
+    justify-content: center;
+    margin-top: 8px;
+  }
+}
+
+/* Dark mode support */
+@media (prefers-color-scheme: dark) {
+  .error-banner {
+    background: #7f1d1d;
+    border-color: #991b1b;
+  }
+  
+  .error-header {
+    color: #fca5a5;
+  }
+  
+  .error-message {
+    color: #fca5a5;
+  }
+  
+  .error-log {
+    border-color: #991b1b;
+  }
+  
+  .log-toggle {
+    color: #fca5a5;
+  }
+  
+  .log-toggle:hover {
+    color: #fecaca;
+  }
+  
+  .error-log pre {
+    color: #fecaca;
+    background: #450a0a;
+    border-color: #991b1b;
+  }
+  
+  .preview-placeholder {
+    color: var(--text, #9ca3af);
+  }
+  
+  .pdf-preview {
+    background: #1f2028;
+  }
+}
+
+/* Files Sidebar */
+.files-sidebar {
+  width: 220px;
+  min-width: 220px;
+  max-width: 300px;
+  border-right: 1px solid var(--border, #e5e4e7);
+  background: var(--code-bg, #f4f3ec);
+  flex-shrink: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.files-sidebar .panel-header {
+  background: var(--code-bg, #f4f3ec);
+  border-bottom: 1px solid var(--border, #e5e4e7);
+  padding: 8px 12px;
+}
+
+.files-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px 4px;
+}
+
+.file-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.15s;
+  position: relative;
+  user-select: none;
+}
+
+.file-item:hover {
+  background: var(--accent-bg, rgba(170, 59, 255, 0.1));
+}
+
+.file-item.active {
+  background: var(--accent-bg, rgba(170, 59, 255, 0.2));
+  font-weight: 500;
+}
+
+.file-icon {
+  font-size: 14px;
+  width: 18px;
+  text-align: center;
+  color: var(--text-h, #08060d);
+}
+
+.file-name {
+  flex: 1;
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.file-main-badge {
+  font-size: 10px;
+  background: var(--accent, #aa3bff);
+  color: white;
+  padding: 1px 6px;
+  border-radius: 10px;
+  font-weight: 600;
+}
+
+.file-delete {
+  width: 18px;
+  height: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  color: var(--text, #6b6375);
+  font-size: 16px;
+  line-height: 1;
+  opacity: 0;
+  transition: all 0.15s;
+}
+
+.file-item:hover .file-delete {
+  opacity: 1;
+}
+
+.file-delete:hover {
+  background: #fee2e2;
+  color: #dc2626;
+}
+
+@media (max-width: 1024px) {
+  .main-content {
+    flex-direction: column;
+  }
+  
+  .preview-panel {
+    min-width: 0;
+    min-height: 300px;
+  }
+  
+  .toolbar {
+    flex-wrap: wrap;
+  }
+  
+  .toolbar-center {
+    order: 3;
+    width: 100%;
+    justify-content: center;
+    margin-top: 8px;
+  }
+}
+
+/* Presence / Usuarios conectados */
+.presence-avatars {
+  display: flex;
+  gap: 4px;
+  margin-right: 8px;
+}
+
+.presence-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: white;
+  font-size: 11px;
+  font-weight: 600;
+  font-family: var(--sans, system-ui, sans-serif);
+  position: relative;
+  cursor: default;
+  transition: transform 0.15s, box-shadow 0.15s;
+  border: 2px solid white;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+}
+
+.presence-avatar:hover {
+  transform: scale(1.1);
+  box-shadow: 0 2px 6px rgba(0,0,0,0.2);
+  z-index: 10;
+}
+
+.presence-avatar.current-user {
+  margin-left: 4px;
+  border-color: var(--accent, #aa3bff);
+}
+
+.presence-indicator {
+  position: absolute;
+  bottom: -2px;
+  right: -2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2px solid white;
+  animation: pulse 2s infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
+
+/* Remote cursors */
+/* Los estilos se aplican inline desde cursorDecorations computed */
+/* No usamos !important aquí para permitir que los estilos inline tengan prioridad */
+.remote-cursor {
+  border-radius: 2px;
+  animation: cursor-blink 1s infinite;
+}
+
+.remote-cursor::before {
+  content: ' ';
+  position: absolute;
+  left: -20px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 12px;
+  height: 16px;
+  /* El color de fondo se hereda del inline style del elemento padre */
+  background-color: inherit;
+  border-radius: 2px;
+  opacity: 0.8;
+}
+
+@keyframes cursor-blink {
+  0%, 50% { opacity: 1; }
+  51%, 100% { opacity: 0.5; }
+}
+
+.remote-selection {
+  position: relative;
+}
+
+/* Asegurar que los widgets de cursor remoto se posicionen correctamente */
+.editor-container :deep(.cm-cursorLayer) {
+  z-index: 10;
 }
 </style>
