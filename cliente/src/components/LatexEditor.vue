@@ -160,6 +160,19 @@ const currentUserColorDisplay = computed(() => currentUserColor.value)
 // Ref reactiva para el documento actual (para reactividad de computed)
 const currentDoc = ref<ProjectData | null>(null)
 
+let cursorUpdateScheduled = false
+
+function scheduleLocalCursorUpdate() {
+  if (cursorUpdateScheduled) return
+  cursorUpdateScheduled = true
+
+  queueMicrotask(() => {
+    cursorUpdateScheduled = false
+    const selection = view.value?.state.selection.main
+    if (selection) updateLocalCursor(selection.anchor, selection.head)
+  })
+}
+
 // Actualizar cursor local en el documento Automerge
 function updateLocalCursor(anchor: number, head: number) {
   if (!docHandle || activeFile.value !== docHandle.doc()?.activeFile) return
@@ -382,7 +395,7 @@ function createEditorView(fileName: string) {
       const selection = update.state.selection.main
       if (previous.anchor === selection.anchor && previous.head === selection.head) return
 
-      updateLocalCursor(selection.anchor, selection.head)
+      scheduleLocalCursorUpdate()
     }),
   ])
   const newView = new EditorView({ state, parent: editor.value })
