@@ -177,6 +177,8 @@ const compileError = ref<string | null>(null)
 const compileLog = ref<string | null>(null)
 const showFullLog = ref(false)
 const showPreview = ref(true) // toggle para mostrar/ocultar preview
+const pdfPreviewUrl = ref('')
+const pdfPreviewKey = ref(0)
 
 // Awareness / Presencia
 const currentUserId = ref(getUserId())
@@ -489,6 +491,18 @@ let repo: Repo | null = null
 let docHandle: RepoDocHandle<ProjectData> | null = null
 let removeDocChangeListener: (() => void) | null = null
 let pdfBlobUrl: string | null = null
+let previewResizeTimer: number | null = null
+let previewResizeObserver: ResizeObserver | null = null
+
+function schedulePdfPreviewFit() {
+  if (previewResizeTimer !== null) window.clearTimeout(previewResizeTimer)
+  previewResizeTimer = window.setTimeout(() => {
+    previewResizeTimer = null
+    if (preview.value && pdfBlobUrl) {
+      pdfPreviewKey.value++
+    }
+  }, 250)
+}
 
 // Obtener el docId de la URL
 function getDocIdFromUrl(): string {
@@ -698,11 +712,8 @@ async function compileLatex() {
       }
       const blob = new Blob([bytes], { type: 'application/pdf' })
       pdfBlobUrl = URL.createObjectURL(blob)
-      
-      // Actualizar iframe
-      if (preview.value) {
-        preview.value.src = pdfBlobUrl
-      }
+      pdfPreviewUrl.value = `${pdfBlobUrl}#zoom=page-width`
+      pdfPreviewKey.value++
       compileError.value = null
     } else {
       compileError.value = result.error || 'Error desconocido en la compilación'
@@ -728,6 +739,7 @@ function cleanup() {
     URL.revokeObjectURL(pdfBlobUrl)
     pdfBlobUrl = null
   }
+  pdfPreviewUrl.value = ''
 }
 
 // Obtener icono según extensión del archivo
@@ -874,6 +886,10 @@ async function initEditor() {
 
 // Limpiar al desmontar
 onUnmounted(() => {
+  window.removeEventListener('resize', schedulePdfPreviewFit)
+  if (previewResizeTimer !== null) window.clearTimeout(previewResizeTimer)
+  previewResizeObserver?.disconnect()
+  previewResizeObserver = null
   endPanelResize()
   const editorView = view.value
   view.value = null
@@ -887,6 +903,12 @@ onUnmounted(() => {
 })
 
 onMounted(() => {
+  window.addEventListener('resize', schedulePdfPreviewFit)
+  const previewContainer = mainContent.value?.querySelector('.preview-container')
+  if (previewContainer) {
+    previewResizeObserver = new ResizeObserver(schedulePdfPreviewFit)
+    previewResizeObserver.observe(previewContainer)
+  }
   initEditor()
 })
 </script>
@@ -970,7 +992,7 @@ onMounted(() => {
             :class="{ active: activeFile === fileName }"
             @click="switchFile(fileName)"
             @contextmenu.prevent="deleteFile(fileName)"
-            @mouseenter="console.log('Mouseenter:', fileName)"
+            :title="fileName"
             style="cursor: pointer; padding: 8px; border: 1px solid transparent; transition: background 0.15s;"
           >
             <span class="file-icon" style="user-select: text;">{{ getFileIcon(fileName) }}</span>
@@ -1028,7 +1050,8 @@ onMounted(() => {
           <iframe 
             ref="preview" 
             class="pdf-preview" 
-            :src="pdfBlobUrl || 'about:blank'"
+            :key="pdfPreviewKey"
+            :src="pdfPreviewUrl || 'about:blank'"
             title="PDF Preview"
           />
           <div v-if="!pdfBlobUrl && !isCompiling" class="preview-placeholder">
@@ -1403,32 +1426,61 @@ onMounted(() => {
   padding: 24px;
 }
 
-/* Responsive */
-@media (max-width: 760px) {
+/* En ventanas angostas se conserva la distribución en tres columnas y se
+   compacta la lista de archivos para darle espacio al editor y al PDF. */
+@media (max-width: 1000px) {
   .main-content {
-    display: flex;
-    flex-direction: column;
-    overflow: auto;
+    grid-template-columns:
+      clamp(88px, 14vw, 132px)
+      8px
+      minmax(0, 1fr)
+      8px
+      minmax(0, 1fr) !important;
+    overflow: hidden;
+  }
+
+  .main-content.preview-hidden {
+    grid-template-columns:
+      clamp(88px, 14vw, 132px)
+      8px
+      minmax(0, 1fr) !important;
+  }
+
+  .main-content > .files-sidebar {
+    width: auto;
+    min-width: 0;
+  }
+
+  .files-sidebar .panel-header {
+    padding: 8px 6px;
+    font-size: 0;
+  }
+
+  .files-sidebar .panel-header .btn {
+    font-size: 13px;
+  }
+
+  .file-item {
+    gap: 4px;
+    padding: 6px 4px;
+  }
+
+  .file-main-badge {
+    display: none;
+  }
+
+  .file-delete {
+    flex: 0 0 14px;
+    width: 14px;
   }
 
   .panel-resizer {
-    display: none;
-  }
-  
-  .main-content > .files-sidebar {
-    flex: 0 0 auto;
-    width: 100%;
-    min-width: 0;
-    max-width: none;
-    border-right: 0;
-    border-bottom: 1px solid var(--border, #e5e4e7);
+    display: block;
   }
 
-  .preview-panel {
-    min-width: 0;
-    min-height: 300px;
-  }
-  
+}
+
+@media (max-width: 760px) {
   .toolbar {
     flex-wrap: wrap;
   }
