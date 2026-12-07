@@ -184,6 +184,20 @@ const displayedFilesPanelWidth = computed(() => {
     : Math.min(filesPanelWidth.value, compactDefault)
   return Math.min(desiredWidth, maxFilesWidth)
 })
+function minimumEditorPreviewWidth(availableWidth: number): number {
+  return viewportWidth.value <= 1000
+    ? availableWidth * 0.4
+    : Math.min(240, availableWidth * 0.4)
+}
+// La preferencia guardada puede venir de una ventana mucho más ancha: limitar
+// su representación sin modificarla permite recuperar el reparto al maximizar.
+const displayedEditorPanelRatio = computed(() => {
+  const availableWidth = viewportWidth.value - displayedFilesPanelWidth.value - 16
+  if (availableWidth <= 0) return 1
+  const minimum = minimumEditorPreviewWidth(availableWidth)
+  const minimumRatio = minimum / (availableWidth - minimum)
+  return clamp(editorPanelRatio.value, minimumRatio, 1 / minimumRatio)
+})
 // Lista reactiva de nombres de archivos
 const fileNames = computed(() => Object.keys(projectFiles.value))
 const isCompiling = ref(false)
@@ -219,10 +233,10 @@ let activePanelResize: ActivePanelResize | null = null
 
 const mainContentStyle = computed(() => ({
   '--files-panel-width': `${displayedFilesPanelWidth.value}px`,
-  '--editor-panel-fr': `${editorPanelRatio.value}fr`,
+  '--editor-panel-fr': `${displayedEditorPanelRatio.value}fr`,
 }))
 const editorPanelPercent = computed(() =>
-  Math.round(editorPanelRatio.value * 100 / (editorPanelRatio.value + 1)),
+  Math.round(displayedEditorPanelRatio.value * 100 / (displayedEditorPanelRatio.value + 1)),
 )
 
 function panelLayoutStorageKey(projectId: string): string {
@@ -309,7 +323,7 @@ function updatePanelResize(event: PointerEvent) {
   }
 
   const availableWidth = resize.mainWidth - resize.startFilesWidth - separatorSpace
-  const minPanelWidth = Math.min(240, Math.max(80, availableWidth / 3))
+  const minPanelWidth = minimumEditorPreviewWidth(availableWidth)
   const editorWidth = clamp(
     resize.startEditorWidth + deltaX,
     minPanelWidth,
@@ -359,10 +373,10 @@ function handlePanelResizeKeydown(event: KeyboardEvent, kind: PanelResizeKind) {
     const currentFilesWidth = mainContent.value?.querySelector('.files-sidebar')?.getBoundingClientRect().width
       ?? filesPanelWidth.value
     const availableWidth = (mainContent.value?.clientWidth ?? 0) - currentFilesWidth - separatorSpace
-    const minPanelWidth = Math.min(240, Math.max(80, availableWidth / 3))
+    const minPanelWidth = minimumEditorPreviewWidth(availableWidth)
     const maxEditorWidth = Math.max(minPanelWidth, availableWidth - minPanelWidth)
     const currentEditorWidth = mainContent.value?.querySelector('.editor-panel')?.getBoundingClientRect().width
-      ?? (availableWidth * editorPanelRatio.value) / (editorPanelRatio.value + 1)
+      ?? (availableWidth * displayedEditorPanelRatio.value) / (displayedEditorPanelRatio.value + 1)
     const editorWidth = clamp(
       currentEditorWidth + direction * step,
       minPanelWidth,
@@ -526,7 +540,10 @@ let previewResizeTimer: number | null = null
 let previewResizeObserver: ResizeObserver | null = null
 
 function updateViewportWidth() {
-  viewportWidth.value = window.innerWidth
+  if (viewportWidth.value !== window.innerWidth) {
+    viewportWidth.value = window.innerWidth
+    filesPanelResized.value = false
+  }
 }
 
 function schedulePdfPreviewFit() {
