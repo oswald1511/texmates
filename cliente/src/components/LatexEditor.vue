@@ -222,8 +222,8 @@ function loadPanelLayout(projectId: string) {
     if (Number.isFinite(layout.filesPanelWidth)) {
       filesPanelWidth.value = Math.max(160, Math.min(420, layout.filesPanelWidth!))
     }
-    if (Number.isFinite(layout.editorPanelRatio)) {
-      editorPanelRatio.value = Math.max(0.5, Math.min(2, layout.editorPanelRatio!))
+    if (Number.isFinite(layout.editorPanelRatio) && layout.editorPanelRatio! > 0) {
+      editorPanelRatio.value = clamp(layout.editorPanelRatio!, 0.01, 100)
     }
   } catch {
     // Si el almacenamiento local no está disponible o está corrupto, se usan los valores por defecto.
@@ -283,18 +283,14 @@ function updatePanelResize(event: PointerEvent) {
     return
   }
 
-  const availableWidth = resize.mainWidth - filesPanelWidth.value - separatorSpace
+  const availableWidth = resize.mainWidth - resize.startFilesWidth - separatorSpace
   const minPanelWidth = 240
   const editorWidth = clamp(
     resize.startEditorWidth + deltaX,
     minPanelWidth,
     Math.max(minPanelWidth, availableWidth - minPanelWidth),
   )
-  editorPanelRatio.value = clamp(
-    editorWidth / Math.max(minPanelWidth, availableWidth - editorWidth),
-    0.5,
-    2,
-  )
+  editorPanelRatio.value = editorWidth / Math.max(minPanelWidth, availableWidth - editorWidth)
 }
 
 function endPanelResize() {
@@ -326,7 +322,20 @@ function handlePanelResizeKeydown(event: KeyboardEvent, kind: PanelResizeKind) {
       Math.max(160, Math.min(420, maxFilesWidth)),
     )
   } else {
-    editorPanelRatio.value = clamp(editorPanelRatio.value + direction * 0.08, 0.5, 2)
+    const separatorSpace = showPreview.value ? 16 : 8
+    const currentFilesWidth = mainContent.value?.querySelector('.files-sidebar')?.getBoundingClientRect().width
+      ?? filesPanelWidth.value
+    const availableWidth = (mainContent.value?.clientWidth ?? 0) - currentFilesWidth - separatorSpace
+    const minPanelWidth = 240
+    const maxEditorWidth = Math.max(minPanelWidth, availableWidth - minPanelWidth)
+    const currentEditorWidth = mainContent.value?.querySelector('.editor-panel')?.getBoundingClientRect().width
+      ?? (availableWidth * editorPanelRatio.value) / (editorPanelRatio.value + 1)
+    const editorWidth = clamp(
+      currentEditorWidth + direction * step,
+      minPanelWidth,
+      maxEditorWidth,
+    )
+    editorPanelRatio.value = editorWidth / Math.max(minPanelWidth, availableWidth - editorWidth)
   }
   savePanelLayout()
 }
@@ -1000,8 +1009,8 @@ onMounted(() => {
         aria-orientation="vertical"
         aria-label="Ajustar ancho entre código y PDF"
         :aria-valuenow="editorPanelPercent"
-        aria-valuemin="33"
-        aria-valuemax="67"
+        aria-valuemin="0"
+        aria-valuemax="100"
         tabindex="0"
         @pointerdown="beginPanelResize($event, 'editor-preview')"
         @keydown="handlePanelResizeKeydown($event, 'editor-preview')"
@@ -1041,12 +1050,17 @@ onMounted(() => {
 }
 
 .editor-layout {
+  position: fixed;
+  inset: 0;
   display: flex;
   flex-direction: column;
   height: 100vh;
   height: 100dvh;
-  width: 100%;
+  width: 100vw;
+  max-width: 100vw;
   min-width: 0;
+  box-sizing: border-box;
+  overflow: hidden;
   font-family: var(--sans, system-ui, sans-serif);
   background: var(--bg, #fff);
   color: var(--text, #08060d);
@@ -1225,6 +1239,8 @@ onMounted(() => {
     minmax(240px, 1fr);
   grid-template-rows: minmax(0, 1fr);
   flex: 1;
+  width: 100%;
+  height: 100%;
   min-height: 0;
   min-width: 0;
 }
