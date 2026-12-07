@@ -169,7 +169,21 @@ const docId = ref<string>('')
 const activeFile = ref<string>('main.tex')
 const projectFiles = ref<Record<string, string>>({})
 const filesPanelWidth = ref(220)
+const viewportWidth = ref(window.innerWidth)
+const filesPanelResized = ref(false)
 const editorPanelRatio = ref(1)
+const displayedFilesPanelWidth = computed(() => {
+  if (viewportWidth.value > 1000) return filesPanelWidth.value
+  const compactDefault = clamp(viewportWidth.value * 0.14, 72, 132)
+  const minPanelWidth = Math.max(80, (viewportWidth.value - 16 - 72) / 3)
+  const physicalMax = viewportWidth.value - 16 - minPanelWidth * 2
+  const responsiveMax = Math.max(compactDefault, viewportWidth.value * 0.3)
+  const maxFilesWidth = Math.max(72, Math.min(physicalMax, responsiveMax))
+  const desiredWidth = filesPanelResized.value
+    ? filesPanelWidth.value
+    : Math.min(filesPanelWidth.value, compactDefault)
+  return Math.min(desiredWidth, maxFilesWidth)
+})
 // Lista reactiva de nombres de archivos
 const fileNames = computed(() => Object.keys(projectFiles.value))
 const isCompiling = ref(false)
@@ -204,7 +218,7 @@ type ActivePanelResize = {
 let activePanelResize: ActivePanelResize | null = null
 
 const mainContentStyle = computed(() => ({
-  '--files-panel-width': `${filesPanelWidth.value}px`,
+  '--files-panel-width': `${displayedFilesPanelWidth.value}px`,
   '--editor-panel-fr': `${editorPanelRatio.value}fr`,
 }))
 const editorPanelPercent = computed(() =>
@@ -216,6 +230,7 @@ function panelLayoutStorageKey(projectId: string): string {
 }
 
 function loadPanelLayout(projectId: string) {
+  filesPanelResized.value = false
   try {
     const stored = localStorage.getItem(panelLayoutStorageKey(projectId))
     if (!stored) return
@@ -249,7 +264,7 @@ function clamp(value: number, minimum: number, maximum: number): number {
 }
 
 function beginPanelResize(event: PointerEvent, kind: PanelResizeKind) {
-  if (window.innerWidth <= 760 || !mainContent.value) return
+  if (!mainContent.value) return
 
   event.preventDefault()
   activePanelResize = {
@@ -276,17 +291,25 @@ function updatePanelResize(event: PointerEvent) {
 
   if (resize.kind === 'files-editor') {
     const panelCount = showPreview.value ? 2 : 1
-    const maxFilesWidth = resize.mainWidth - panelCount * 240 - separatorSpace
+    const availableAfterFiles = resize.mainWidth - separatorSpace
+    const minPanelWidth = Math.min(240, Math.max(80, availableAfterFiles / (panelCount + 1)))
+    const minFilesWidth = window.innerWidth <= 1000 ? 72 : 160
+    const physicalMax = resize.mainWidth - panelCount * minPanelWidth - separatorSpace
+    const responsiveMax = window.innerWidth <= 1000
+      ? Math.max(72, window.innerWidth * 0.3)
+      : 420
+    const maxFilesWidth = Math.min(physicalMax, responsiveMax)
+    filesPanelResized.value = true
     filesPanelWidth.value = clamp(
       resize.startFilesWidth + deltaX,
-      160,
-      Math.max(160, Math.min(420, maxFilesWidth)),
+      minFilesWidth,
+      Math.max(minFilesWidth, Math.min(420, maxFilesWidth)),
     )
     return
   }
 
   const availableWidth = resize.mainWidth - resize.startFilesWidth - separatorSpace
-  const minPanelWidth = 240
+  const minPanelWidth = Math.min(240, Math.max(80, availableWidth / 3))
   const editorWidth = clamp(
     resize.startEditorWidth + deltaX,
     minPanelWidth,
@@ -315,20 +338,28 @@ function handlePanelResizeKeydown(event: KeyboardEvent, kind: PanelResizeKind) {
   if (kind === 'files-editor' && mainContent.value) {
     const panelCount = showPreview.value ? 2 : 1
     const separatorSpace = showPreview.value ? 16 : 8
-    const maxFilesWidth = mainContent.value.clientWidth - panelCount * 240 - separatorSpace
     const currentFilesWidth = mainContent.value.querySelector('.files-sidebar')?.getBoundingClientRect().width
       ?? filesPanelWidth.value
+    const availableAfterFiles = mainContent.value.clientWidth - separatorSpace
+    const minPanelWidth = Math.min(240, Math.max(80, availableAfterFiles / (panelCount + 1)))
+    const minFilesWidth = window.innerWidth <= 1000 ? 72 : 160
+    const physicalMax = mainContent.value.clientWidth - panelCount * minPanelWidth - separatorSpace
+    const responsiveMax = window.innerWidth <= 1000
+      ? Math.max(72, window.innerWidth * 0.3)
+      : 420
+    const maxFilesWidth = Math.min(physicalMax, responsiveMax)
+    filesPanelResized.value = true
     filesPanelWidth.value = clamp(
       currentFilesWidth + direction * step,
-      160,
-      Math.max(160, Math.min(420, maxFilesWidth)),
+      minFilesWidth,
+      Math.max(minFilesWidth, Math.min(420, maxFilesWidth)),
     )
   } else {
     const separatorSpace = showPreview.value ? 16 : 8
     const currentFilesWidth = mainContent.value?.querySelector('.files-sidebar')?.getBoundingClientRect().width
       ?? filesPanelWidth.value
     const availableWidth = (mainContent.value?.clientWidth ?? 0) - currentFilesWidth - separatorSpace
-    const minPanelWidth = 240
+    const minPanelWidth = Math.min(240, Math.max(80, availableWidth / 3))
     const maxEditorWidth = Math.max(minPanelWidth, availableWidth - minPanelWidth)
     const currentEditorWidth = mainContent.value?.querySelector('.editor-panel')?.getBoundingClientRect().width
       ?? (availableWidth * editorPanelRatio.value) / (editorPanelRatio.value + 1)
@@ -493,6 +524,10 @@ let removeDocChangeListener: (() => void) | null = null
 let pdfBlobUrl: string | null = null
 let previewResizeTimer: number | null = null
 let previewResizeObserver: ResizeObserver | null = null
+
+function updateViewportWidth() {
+  viewportWidth.value = window.innerWidth
+}
 
 function schedulePdfPreviewFit() {
   if (previewResizeTimer !== null) window.clearTimeout(previewResizeTimer)
@@ -887,6 +922,7 @@ async function initEditor() {
 // Limpiar al desmontar
 onUnmounted(() => {
   window.removeEventListener('resize', schedulePdfPreviewFit)
+  window.removeEventListener('resize', updateViewportWidth)
   if (previewResizeTimer !== null) window.clearTimeout(previewResizeTimer)
   previewResizeObserver?.disconnect()
   previewResizeObserver = null
@@ -904,6 +940,7 @@ onUnmounted(() => {
 
 onMounted(() => {
   window.addEventListener('resize', schedulePdfPreviewFit)
+  window.addEventListener('resize', updateViewportWidth)
   const previewContainer = mainContent.value?.querySelector('.preview-container')
   if (previewContainer) {
     previewResizeObserver = new ResizeObserver(schedulePdfPreviewFit)
@@ -1431,9 +1468,9 @@ onMounted(() => {
 @media (max-width: 1000px) {
   .main-content {
     grid-template-columns:
-      clamp(88px, 14vw, 132px)
+      minmax(72px, var(--files-panel-width, 220px))
       8px
-      minmax(0, 1fr)
+      minmax(0, var(--editor-panel-fr, 1fr))
       8px
       minmax(0, 1fr) !important;
     overflow: hidden;
@@ -1441,7 +1478,7 @@ onMounted(() => {
 
   .main-content.preview-hidden {
     grid-template-columns:
-      clamp(88px, 14vw, 132px)
+      minmax(72px, var(--files-panel-width, 220px))
       8px
       minmax(0, 1fr) !important;
   }
