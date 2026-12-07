@@ -33,6 +33,16 @@ type ProjectData = {
   cursors: Record<string, RemoteCursor>
 }
 
+function sameRemoteCursor(a: RemoteCursor | undefined, b: RemoteCursor): boolean {
+  return !!a
+    && a.anchor === b.anchor
+    && a.head === b.head
+    && a.file === b.file
+    && a.userId === b.userId
+    && a.userName === b.userName
+    && a.userColor === b.userColor
+}
+
 class RemoteCursorWidget extends WidgetType {
   private readonly userName: string
   private readonly userColor: string
@@ -201,15 +211,8 @@ function clearLocalCursor() {
   })
 }
 
-// Estado de cursors por usuario (clave: userId)
-const userCursors = ref<Record<string, { 
-  anchor: number, 
-  head: number, 
-  file: string,
-  userId: string,
-  userName: string, 
-  userColor: string 
-}>>({})
+// Posiciones locales de cursors por usuario (se remapean con los cambios del documento).
+const userCursors = ref<Record<string, RemoteCursor>>({})
 
 // Computed: usuarios remotos conectados (excluyendo al actual)
 const connectedUsers = computed(() => {
@@ -241,7 +244,7 @@ function getRgba(color: string, alpha: number = 0.3): string {
 // Computed reactivo que depende de las refs
 const cursorDecorations = computed(() => {
   const docState = currentDoc.value
-  if (!docState || !docState.cursors) {
+  if (!docState) {
     return Decoration.none
   }
   
@@ -250,7 +253,7 @@ const cursorDecorations = computed(() => {
   
   const decoList: any[] = []
   
-  Object.entries(docState.cursors as Record<string, RemoteCursor>).forEach(([userId, cursor]) => {
+  Object.entries(userCursors.value).forEach(([userId, cursor]) => {
     if (userId === myUserId) return // No mostrar propio cursor
     if (cursor.file !== currentFile) return // Solo mostrar cursors del archivo actual
     
@@ -389,6 +392,27 @@ function createEditorView(fileName: string) {
       path: ['files', fileName],
     }),
     EditorView.updateListener.of(update => {
+      if (update.docChanged) {
+        const oldLength = update.startState.doc.length
+        const newLength = update.state.doc.length
+        const mappedCursors = { ...userCursors.value }
+
+        for (const [userId, cursor] of Object.entries(mappedCursors)) {
+          if (cursor.file !== fileName) continue
+          const mapPosition = (position: number) => {
+            const oldPosition = Math.max(0, Math.min(oldLength, position))
+            return Math.max(0, Math.min(newLength, update.changes.mapPos(oldPosition, 1)))
+          }
+          mappedCursors[userId] = {
+            ...cursor,
+            anchor: mapPosition(cursor.anchor),
+            head: mapPosition(cursor.head),
+          }
+        }
+
+        userCursors.value = mappedCursors
+      }
+
       if (!update.selectionSet || !update.view.hasFocus) return
 
       const previous = update.startState.selection.main
@@ -570,13 +594,23 @@ async function initEditor() {
       const doc = payload.doc
       if (!doc?.files) return
 
+      const previousCursors = (currentDoc.value?.cursors ?? {}) as Record<string, RemoteCursor>
+      const nextCursors = (doc.cursors ?? {}) as Record<string, RemoteCursor>
+      const nextUserCursors = { ...userCursors.value }
+
+      for (const userId of Object.keys(nextUserCursors)) {
+        if (!nextCursors[userId]) delete nextUserCursors[userId]
+      }
+      for (const [userId, cursor] of Object.entries(nextCursors)) {
+        if (!sameRemoteCursor(previousCursors[userId], cursor)) {
+          nextUserCursors[userId] = cursor
+        }
+      }
+
       projectFiles.value = { ...doc.files }
       currentDoc.value = doc
-
-      if (doc.cursors) {
-        userCursors.value = { ...doc.cursors }
-        queueMicrotask(refreshCursors)
-      }
+      userCursors.value = nextUserCursors
+      queueMicrotask(refreshCursors)
 
       const nextFile = doc.activeFile
       if (nextFile && nextFile !== activeFile.value && projectFiles.value[nextFile] !== undefined) {
