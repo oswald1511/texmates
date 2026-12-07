@@ -163,10 +163,13 @@ function getUserColor(userId: string): string {
 // Estado del componente
 const editor = ref<HTMLDivElement | null>(null)
 const preview = ref<HTMLIFrameElement | null>(null)
+const mainContent = ref<HTMLDivElement | null>(null)
 const view = ref<EditorView | null>(null)
 const docId = ref<string>('')
 const activeFile = ref<string>('main.tex')
 const projectFiles = ref<Record<string, string>>({})
+const filesPanelWidth = ref(220)
+const editorPanelRatio = ref(1)
 // Lista reactiva de nombres de archivos
 const fileNames = computed(() => Object.keys(projectFiles.value))
 const isCompiling = ref(false)
@@ -188,6 +191,145 @@ const currentUserColorDisplay = computed(() => currentUserColor.value)
 const currentDoc = ref<ProjectData | null>(null)
 
 let cursorUpdateScheduled = false
+type PanelResizeKind = 'files-editor' | 'editor-preview'
+type ActivePanelResize = {
+  kind: PanelResizeKind
+  startX: number
+  startFilesWidth: number
+  startEditorWidth: number
+  mainWidth: number
+}
+let activePanelResize: ActivePanelResize | null = null
+
+const mainContentStyle = computed(() => ({
+  '--files-panel-width': `${filesPanelWidth.value}px`,
+  '--editor-panel-fr': `${editorPanelRatio.value}fr`,
+}))
+const editorPanelPercent = computed(() =>
+  Math.round(editorPanelRatio.value * 100 / (editorPanelRatio.value + 1)),
+)
+
+function panelLayoutStorageKey(projectId: string): string {
+  return `texmates-panel-layout:${projectId}`
+}
+
+function loadPanelLayout(projectId: string) {
+  try {
+    const stored = localStorage.getItem(panelLayoutStorageKey(projectId))
+    if (!stored) return
+
+    const layout = JSON.parse(stored) as { filesPanelWidth?: number; editorPanelRatio?: number }
+    if (Number.isFinite(layout.filesPanelWidth)) {
+      filesPanelWidth.value = Math.max(160, Math.min(420, layout.filesPanelWidth!))
+    }
+    if (Number.isFinite(layout.editorPanelRatio)) {
+      editorPanelRatio.value = Math.max(0.5, Math.min(2, layout.editorPanelRatio!))
+    }
+  } catch {
+    // Si el almacenamiento local no está disponible o está corrupto, se usan los valores por defecto.
+  }
+}
+
+function savePanelLayout() {
+  if (!docId.value) return
+  try {
+    localStorage.setItem(panelLayoutStorageKey(docId.value), JSON.stringify({
+      filesPanelWidth: filesPanelWidth.value,
+      editorPanelRatio: editorPanelRatio.value,
+    }))
+  } catch {
+    // El cambio de tamaño sigue funcionando aunque el navegador no permita persistirlo.
+  }
+}
+
+function clamp(value: number, minimum: number, maximum: number): number {
+  return Math.max(minimum, Math.min(maximum, value))
+}
+
+function beginPanelResize(event: PointerEvent, kind: PanelResizeKind) {
+  if (window.innerWidth <= 760 || !mainContent.value) return
+
+  event.preventDefault()
+  activePanelResize = {
+    kind,
+    startX: event.clientX,
+    startFilesWidth: mainContent.value.querySelector('.files-sidebar')?.getBoundingClientRect().width
+      ?? filesPanelWidth.value,
+    startEditorWidth: mainContent.value.querySelector('.editor-panel')?.getBoundingClientRect().width ?? 0,
+    mainWidth: mainContent.value.getBoundingClientRect().width,
+  }
+  document.body.style.cursor = 'col-resize'
+  document.body.style.userSelect = 'none'
+  window.addEventListener('pointermove', updatePanelResize)
+  window.addEventListener('pointerup', endPanelResize)
+  window.addEventListener('pointercancel', endPanelResize)
+}
+
+function updatePanelResize(event: PointerEvent) {
+  if (!activePanelResize) return
+
+  const resize = activePanelResize
+  const deltaX = event.clientX - resize.startX
+  const separatorSpace = showPreview.value ? 16 : 8
+
+  if (resize.kind === 'files-editor') {
+    const panelCount = showPreview.value ? 2 : 1
+    const maxFilesWidth = resize.mainWidth - panelCount * 240 - separatorSpace
+    filesPanelWidth.value = clamp(
+      resize.startFilesWidth + deltaX,
+      160,
+      Math.max(160, Math.min(420, maxFilesWidth)),
+    )
+    return
+  }
+
+  const availableWidth = resize.mainWidth - filesPanelWidth.value - separatorSpace
+  const minPanelWidth = 240
+  const editorWidth = clamp(
+    resize.startEditorWidth + deltaX,
+    minPanelWidth,
+    Math.max(minPanelWidth, availableWidth - minPanelWidth),
+  )
+  editorPanelRatio.value = clamp(
+    editorWidth / Math.max(minPanelWidth, availableWidth - editorWidth),
+    0.5,
+    2,
+  )
+}
+
+function endPanelResize() {
+  if (!activePanelResize) return
+  activePanelResize = null
+  document.body.style.cursor = ''
+  document.body.style.userSelect = ''
+  window.removeEventListener('pointermove', updatePanelResize)
+  window.removeEventListener('pointerup', endPanelResize)
+  window.removeEventListener('pointercancel', endPanelResize)
+  savePanelLayout()
+}
+
+function handlePanelResizeKeydown(event: KeyboardEvent, kind: PanelResizeKind) {
+  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+  event.preventDefault()
+
+  const direction = event.key === 'ArrowRight' ? 1 : -1
+  const step = event.shiftKey ? 32 : 12
+  if (kind === 'files-editor' && mainContent.value) {
+    const panelCount = showPreview.value ? 2 : 1
+    const separatorSpace = showPreview.value ? 16 : 8
+    const maxFilesWidth = mainContent.value.clientWidth - panelCount * 240 - separatorSpace
+    const currentFilesWidth = mainContent.value.querySelector('.files-sidebar')?.getBoundingClientRect().width
+      ?? filesPanelWidth.value
+    filesPanelWidth.value = clamp(
+      currentFilesWidth + direction * step,
+      160,
+      Math.max(160, Math.min(420, maxFilesWidth)),
+    )
+  } else {
+    editorPanelRatio.value = clamp(editorPanelRatio.value + direction * 0.08, 0.5, 2)
+  }
+  savePanelLayout()
+}
 
 function scheduleLocalCursorUpdate() {
   if (cursorUpdateScheduled) return
@@ -600,6 +742,7 @@ async function initEditor() {
   }
   
   docId.value = id
+  loadPanelLayout(id)
 
   // Crear el repositorio con WebSocket network adapter
   console.log('Creando Repo con WebSocket...')
@@ -722,6 +865,7 @@ async function initEditor() {
 
 // Limpiar al desmontar
 onUnmounted(() => {
+  endPanelResize()
   const editorView = view.value
   view.value = null
   editorView?.destroy()
@@ -797,7 +941,12 @@ onMounted(() => {
     </div>
 
     <!-- Main content: Files Sidebar + Editor + Preview -->
-    <div class="main-content">
+    <div
+      ref="mainContent"
+      class="main-content"
+      :class="{ 'preview-hidden': !showPreview }"
+      :style="mainContentStyle"
+    >
       <!-- Files Sidebar -->
       <div class="panel files-sidebar">
         <div class="panel-header">
@@ -823,6 +972,19 @@ onMounted(() => {
         </div>
       </div>
 
+      <div
+        class="panel-resizer"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Ajustar ancho entre archivos y código"
+        :aria-valuenow="filesPanelWidth"
+        aria-valuemin="160"
+        aria-valuemax="420"
+        tabindex="0"
+        @pointerdown="beginPanelResize($event, 'files-editor')"
+        @keydown="handlePanelResizeKeydown($event, 'files-editor')"
+      ></div>
+
       <!-- Editor Panel -->
       <div class="panel editor-panel">
         <div class="panel-header">
@@ -830,6 +992,20 @@ onMounted(() => {
         </div>
         <div ref="editor" class="editor-container"></div>
       </div>
+
+      <div
+        v-if="showPreview"
+        class="panel-resizer"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Ajustar ancho entre código y PDF"
+        :aria-valuenow="editorPanelPercent"
+        aria-valuemin="33"
+        aria-valuemax="67"
+        tabindex="0"
+        @pointerdown="beginPanelResize($event, 'editor-preview')"
+        @keydown="handlePanelResizeKeydown($event, 'editor-preview')"
+      ></div>
 
       <!-- Preview Panel -->
       <div v-if="showPreview" class="panel preview-panel">
@@ -1040,10 +1216,24 @@ onMounted(() => {
 
 /* Main Content - Split View */
 .main-content {
-  display: flex;
+  display: grid;
+  grid-template-columns:
+    minmax(160px, min(var(--files-panel-width, 220px), calc(100% - 496px)))
+    8px
+    minmax(240px, var(--editor-panel-fr, 1fr))
+    8px
+    minmax(240px, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   flex: 1;
   min-height: 0;
   min-width: 0;
+}
+
+.main-content.preview-hidden {
+  grid-template-columns:
+    minmax(160px, min(var(--files-panel-width, 220px), calc(100% - 248px)))
+    8px
+    minmax(240px, 1fr);
 }
 
 .panel {
@@ -1054,12 +1244,10 @@ onMounted(() => {
 }
 
 .files-sidebar {
-  flex: 0 0 220px;
   border-right: 1px solid var(--border, #e5e4e7);
 }
 
 .editor-panel {
-  flex: 1;
   min-width: 0;
   border-right: 1px solid var(--border, #e5e4e7);
   overflow: hidden; /* CodeMirror maneja su propio scroll */
@@ -1067,8 +1255,36 @@ onMounted(() => {
 }
 
 .preview-panel {
-  flex: 1;
   min-width: 0;
+}
+
+.panel-resizer {
+  position: relative;
+  z-index: 2;
+  width: 8px;
+  min-width: 8px;
+  height: 100%;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+}
+
+.panel-resizer::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 3px;
+  width: 2px;
+  background: transparent;
+  transition: background-color 0.15s;
+}
+
+.panel-resizer:hover::after,
+.panel-resizer:focus-visible::after {
+  background: var(--accent, #aa3bff);
+}
+
+.panel-resizer:focus-visible {
+  outline: none;
 }
 
 .panel-header {
@@ -1174,8 +1390,13 @@ onMounted(() => {
 /* Responsive */
 @media (max-width: 760px) {
   .main-content {
+    display: flex;
     flex-direction: column;
     overflow: auto;
+  }
+
+  .panel-resizer {
+    display: none;
   }
   
   .main-content > .files-sidebar {
@@ -1256,9 +1477,9 @@ onMounted(() => {
 
 /* Files Sidebar */
 .files-sidebar {
-  width: 220px;
-  min-width: 220px;
-  max-width: 300px;
+  width: auto;
+  min-width: 0;
+  max-width: none;
   border-right: 1px solid var(--border, #e5e4e7);
   background: var(--code-bg, #f4f3ec);
   flex-shrink: 0;
