@@ -19,6 +19,10 @@ import { automergeSyncPlugin, type DocHandle as CodeMirrorDocHandle } from '@aut
 type RemoteCursor = {
   anchor: number
   head: number
+  anchorLine?: number
+  anchorColumn?: number
+  headLine?: number
+  headColumn?: number
   file: string
   fileHash?: string
   userId: string
@@ -38,6 +42,10 @@ function sameRemoteCursor(a: RemoteCursor | undefined, b: RemoteCursor): boolean
   return !!a
     && a.anchor === b.anchor
     && a.head === b.head
+    && a.anchorLine === b.anchorLine
+    && a.anchorColumn === b.anchorColumn
+    && a.headLine === b.headLine
+    && a.headColumn === b.headColumn
     && a.file === b.file
     && a.fileHash === b.fileHash
     && a.userId === b.userId
@@ -196,13 +204,25 @@ function scheduleLocalCursorUpdate() {
 // Actualizar cursor local en el documento Automerge
 function updateLocalCursor(anchor: number, head: number) {
   if (!docHandle || activeFile.value !== docHandle.doc()?.activeFile) return
-  const text = view.value?.state.doc.toString() ?? docHandle.doc()?.files[activeFile.value] ?? ''
+  const editorDoc = view.value?.state.doc
+  const text = editorDoc?.toString() ?? docHandle.doc()?.files[activeFile.value] ?? ''
+  const anchorLine = editorDoc?.lineAt(anchor)
+  const headLine = editorDoc?.lineAt(head)
+  const linePositions = anchorLine && headLine
+    ? {
+        anchorLine: anchorLine.number,
+        anchorColumn: anchor - anchorLine.from,
+        headLine: headLine.number,
+        headColumn: head - headLine.from,
+      }
+    : {}
 
   docHandle.change(d => {
     if (!d.cursors) d.cursors = {}
     d.cursors[currentUserId.value] = {
       anchor,
       head,
+      ...linePositions,
       file: activeFile.value,
       fileHash: hashText(text),
       userId: currentUserId.value,
@@ -262,6 +282,7 @@ const cursorDecorations = computed(() => {
   
   const currentFile = activeFile.value
   const myUserId = currentUserId.value
+  const editorDoc = view.value?.state.doc
   
   const decoList: any[] = []
   
@@ -269,9 +290,16 @@ const cursorDecorations = computed(() => {
     if (userId === myUserId) return // No mostrar propio cursor
     if (cursor.file !== currentFile) return // Solo mostrar cursors del archivo actual
     
-    const fileLength = docState.files[currentFile]?.length ?? 0
-    const anchor = Math.max(0, Math.min(fileLength, cursor.anchor))
-    const head = Math.max(0, Math.min(fileLength, cursor.head))
+    const fileLength = editorDoc?.length ?? docState.files[currentFile]?.length ?? 0
+    const resolvePosition = (position: number, lineNumber?: number, column?: number) => {
+      if (editorDoc && lineNumber !== undefined && column !== undefined) {
+        const line = editorDoc.line(Math.max(1, Math.min(editorDoc.lines, lineNumber)))
+        return line.from + Math.max(0, Math.min(line.length, column))
+      }
+      return Math.max(0, Math.min(fileLength, position))
+    }
+    const anchor = resolvePosition(cursor.anchor, cursor.anchorLine, cursor.anchorColumn)
+    const head = resolvePosition(cursor.head, cursor.headLine, cursor.headColumn)
 
     decoList.push(
       Decoration.widget({
@@ -412,7 +440,6 @@ function createEditorView(fileName: string) {
       if (update.docChanged) {
         const oldLength = update.startState.doc.length
         const newLength = update.state.doc.length
-        const oldFileHash = hashText(update.startState.doc.toString())
         const newFileHash = hashText(update.state.doc.toString())
         const mappedCursors = { ...userCursors.value }
 
@@ -425,15 +452,38 @@ function createEditorView(fileName: string) {
           // Un cursor puede llegar por Automerge antes que el cambio de texto.
           // El hash indica si sus posiciones ya pertenecen al documento nuevo.
           if (cursor.fileHash === newFileHash) continue
-          if (cursor.fileHash && cursor.fileHash !== oldFileHash) continue
           const mapPosition = (position: number) => {
             const oldPosition = Math.max(0, Math.min(oldLength, position))
             return Math.max(0, Math.min(newLength, update.changes.mapPos(oldPosition, 1)))
           }
+          const mapEndpoint = (position: number, lineNumber?: number, column?: number) => {
+            const oldPosition = Math.max(0, Math.min(oldLength, position))
+            const oldLine = lineNumber !== undefined
+              ? update.startState.doc.line(Math.max(1, Math.min(update.startState.doc.lines, lineNumber)))
+              : update.startState.doc.lineAt(oldPosition)
+            const oldColumn = column ?? oldPosition - oldLine.from
+            const mappedLineStart = update.changes.mapPos(oldLine.from, 1)
+            const mappedLine = update.state.doc.lineAt(Math.max(0, Math.min(newLength, mappedLineStart)))
+            const mappedPosition = oldLine.text === mappedLine.text
+              ? mappedLine.from + Math.max(0, Math.min(mappedLine.length, oldColumn))
+              : mapPosition(oldPosition)
+            const nextLine = update.state.doc.lineAt(mappedPosition)
+            return {
+              position: mappedPosition,
+              line: nextLine.number,
+              column: mappedPosition - nextLine.from,
+            }
+          }
+          const anchor = mapEndpoint(cursor.anchor, cursor.anchorLine, cursor.anchorColumn)
+          const head = mapEndpoint(cursor.head, cursor.headLine, cursor.headColumn)
           mappedCursors[userId] = {
             ...cursor,
-            anchor: mapPosition(cursor.anchor),
-            head: mapPosition(cursor.head),
+            anchor: anchor.position,
+            head: head.position,
+            anchorLine: anchor.line,
+            anchorColumn: anchor.column,
+            headLine: head.line,
+            headColumn: head.column,
             fileHash: newFileHash,
           }
         }
