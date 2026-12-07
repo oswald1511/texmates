@@ -271,16 +271,9 @@ const cursorDecorations = computed(() => {
 // Se usa en conjunto con refreshCursors en el handler de cambios remotos
 const remoteCursorsPlugin = EditorView.decorations.of((_view: EditorView) => cursorDecorations.value)
 
-// Función para forzar actualización de cursores en el editor
-// Usamos un transaction con changes vacías para forzar el re-render
+// Actualizar las decorations remotas sin alterar la selección local.
 function refreshCursors() {
-  if (view.value) {
-    const state = view.value.state
-    // Dispatch un transaction sin cambios para forzar el re-render
-    view.value.dispatch({
-      selection: { anchor: state.selection.main.anchor, head: state.selection.main.head }
-    })
-  }
+  view.value?.dispatch({})
 }
 
 let repo: Repo | null = null
@@ -382,16 +375,19 @@ function createEditorView(fileName: string) {
       handle: docHandle as unknown as CodeMirrorDocHandle<unknown>,
       path: ['files', fileName],
     }),
+    EditorView.updateListener.of(update => {
+      if (!update.selectionSet || !update.view.hasFocus) return
+
+      const previous = update.startState.selection.main
+      const selection = update.state.selection.main
+      if (previous.anchor === selection.anchor && previous.head === selection.head) return
+
+      updateLocalCursor(selection.anchor, selection.head)
+    }),
   ])
   const newView = new EditorView({ state, parent: editor.value })
   view.value = newView
   newView.contentDOM.focus()
-
-  newView.dom.addEventListener('selectionchange', () => {
-    if (view.value !== newView) return
-    const selection = newView.state.selection.main
-    updateLocalCursor(selection.anchor, selection.head)
-  })
 }
 
 // Compilar LaTeX llamando al servidor
