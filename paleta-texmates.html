@@ -51,18 +51,25 @@
     .editor { min-height: 450px; background: var(--fondo); }
     .toolbar { height: 55px; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 0 14px; background: #100e1b; border-bottom: 1px solid var(--borde); font-size: 12px; }
     .toolbar .left, .toolbar .right { display: flex; align-items: center; gap: 8px; }
-    .toolbar .left span:nth-child(2) { color: var(--secundario); font-family: Consolas, monospace; }
     .toolbar button { font-size: 11px; }
     .toolbar .files-toggle { width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; padding: 0; }
     .files-toggle svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+    .share svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; vertical-align: -2px; margin-right: 5px; }
     .status { color: #65d5ad; white-space: nowrap; }
-    .panels { display: grid; grid-template-columns: 155px minmax(0, 1fr) minmax(0, 1fr); min-height: 395px; }
+    .panels { display: grid; grid-template-columns: 194px minmax(0, 1fr) minmax(0, 1fr); min-height: 395px; }
     .panels > div + div { border-left: 1px solid var(--borde); }
     .panel-head { padding: 12px; background: var(--panel); border-bottom: 1px solid var(--borde); font-size: 12px; font-weight: 600; }
     .files-head { height: 42px; display: flex; align-items: center; justify-content: flex-end; padding: 4px 10px; }
     .files-head button { width: 28px; height: 28px; display: inline-flex; justify-content: center; align-items: center; padding: 0; font-size: 19px; line-height: 1; }
-    .file { margin: 10px 7px; padding: 8px; font-size: 12px; background: #ff2d651c; color: #ff9bb5; border-radius: 5px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-    .file.other { background: none; color: var(--secundario); }
+    .file-tree { padding: 10px 7px; font-size: 11px; }
+    .tree-level { margin-left: 12px; padding-left: 8px; border-left: 1px solid var(--borde); }
+    .tree-row { min-width: 0; display: flex; align-items: center; gap: 5px; padding: 7px 6px; border-radius: 5px; color: var(--secundario); white-space: nowrap; }
+    .tree-row.selected { background: #ff2d651c; color: #ff9bb5; }
+    .tree-row.folder { color: var(--texto); }
+    .tree-caret { color: var(--secundario); width: 9px; flex: none; font-size: 10px; }
+    .tree-icon { color: #c5a2ff; flex: none; }
+    .tree-row.selected .tree-icon { color: #ff9bb5; }
+    .tree-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
     .code { padding: 18px 10px; font: 12px/1.8 Consolas, monospace; white-space: pre; overflow: hidden; color: #e9dfef; }
     .line { color: #706b83; user-select: none; }
     .command { color: #ff8daa; }
@@ -78,9 +85,14 @@
     @media (max-width: 600px) {
       .page { padding: 24px 16px 50px; }
       .swatches { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .toolbar .left span:nth-child(2), .toolbar .status { display: none; }
-      .panels { grid-template-columns: 90px minmax(0, 1fr); }
+      .toolbar { height: auto; min-height: 55px; flex-wrap: wrap; padding: 9px 12px; }
+      .toolbar .right { flex-wrap: wrap; justify-content: flex-end; }
+      .toolbar .status { display: none; }
+      .panels { grid-template-columns: 132px minmax(0, 1fr); }
       .panels > div:last-child { display: none; }
+      .file-tree { padding-inline: 3px; }
+      .tree-level { margin-left: 7px; padding-left: 4px; }
+      .tree-row { padding-inline: 3px; }
     }
   </style>
 </head>
@@ -116,11 +128,26 @@
         <h2>Editor — el color acompaña, el contenido manda</h2>
         <div class="mock editor">
           <div class="toolbar">
-            <div class="left"><button class="secondary files-toggle" type="button" aria-label="Ocultar archivos" title="Ocultar archivos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5a2 2 0 0 1 2-2h5l2 2H19a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></button><span>Documento: ejemplo</span></div>
-            <div class="right"><button class="primary">Compilar PDF</button><button class="secondary">Ocultar Preview</button><span class="status">● Conectado</span></div>
+            <div class="left"><button class="secondary files-toggle" type="button" aria-label="Ocultar archivos" title="Ocultar archivos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5a2 2 0 0 1 2-2h5l2 2H19a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></button></div>
+            <div class="right"><button class="secondary share" type="button" title="En la app copiaría el enlace del documento"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>Compartir</button><button class="primary">Compilar PDF</button><button class="secondary">Ocultar Preview</button><span class="status">● Conectado</span></div>
           </div>
           <div class="panels">
-            <div><div class="panel-head files-head"><button class="secondary" type="button" aria-label="Nuevo archivo" title="Nuevo archivo">+</button></div><div class="file">▤ main.tex</div><div class="file other">▤ referencias.bib</div></div>
+            <div>
+              <div class="panel-head files-head"><button class="secondary" type="button" aria-label="Agregar archivo o carpeta" title="Agregar archivo o carpeta">+</button></div>
+              <div class="file-tree">
+                <div class="tree-row selected"><span class="tree-caret"></span><span class="tree-icon">▤</span><span class="tree-name">main.tex</span></div>
+                <div class="tree-row folder"><span class="tree-caret">⌄</span><span class="tree-icon">▱</span><span class="tree-name">capítulos</span></div>
+                <div class="tree-level">
+                  <div class="tree-row"><span class="tree-caret"></span><span class="tree-icon">▤</span><span class="tree-name">introducción.tex</span></div>
+                  <div class="tree-row"><span class="tree-caret"></span><span class="tree-icon">▤</span><span class="tree-name">método.tex</span></div>
+                  <div class="tree-row folder"><span class="tree-caret">⌄</span><span class="tree-icon">▱</span><span class="tree-name">figuras</span></div>
+                  <div class="tree-level">
+                    <div class="tree-row"><span class="tree-caret"></span><span class="tree-icon">▧</span><span class="tree-name">diagrama.png</span></div>
+                  </div>
+                </div>
+                <div class="tree-row"><span class="tree-caret"></span><span class="tree-icon">▤</span><span class="tree-name">referencias.bib</span></div>
+              </div>
+            </div>
             <div><div class="panel-head">Editor LaTeX: main.tex</div><div class="code"><span class="line">1  </span><span class="command">\documentclass</span><span class="brace">{article}</span>
 <span class="line">2  </span><span class="command">\begin</span><span class="brace">{document}</span>
 <span class="line">3  </span>
@@ -132,7 +159,7 @@
         </div>
       </section>
     </div>
-    <p class="note">Las fuentes de esta maqueta son las del sistema para no descargar nada; la elección definitiva de tipografía todavía se puede ajustar.</p>
+    <p class="note">Maqueta estática: «Compartir» representa copiar el enlace del documento; las carpetas y el botón «+» representan una función futura. Todavía no modificamos la app. Las fuentes son las del sistema para no descargar nada.</p>
   </main>
 </body>
 </html>
