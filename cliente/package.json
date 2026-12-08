@@ -25,7 +25,6 @@
     "@codemirror/view": "^6.44.2",
     "codemirror": "^6.0.2",
     "codemirror-lang-latex": "^0.6.2",
-    "serve-handler": "^6.1.8",
     "vue": "^3.5.46",
     "vue-router": "^4.6.5"
   },
