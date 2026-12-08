@@ -20,3 +20,6 @@ datos/
 # Registros y archivos del sistema
 *.log
 Thumbs.db
+
+# Skill de diseño Hue instalada solo en esta copia del proyecto
+/.opencode/skills/hue/
