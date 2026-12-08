@@ -172,6 +172,7 @@ const filesPanelWidth = ref(220)
 const viewportWidth = ref(window.innerWidth)
 const compactFilesPanelWidth = ref<number | null>(null)
 const editorPanelRatio = ref(1)
+const filesSidebarCollapsed = ref(false)
 const displayedFilesPanelWidth = computed(() => {
   if (viewportWidth.value > 1000) return filesPanelWidth.value
   const compactDefault = clamp(viewportWidth.value * 0.14, 72, 132)
@@ -193,7 +194,9 @@ function minimumEditorPreviewWidth(availableWidth: number): number {
 // La preferencia guardada puede venir de una ventana mucho más ancha: limitar
 // su representación sin modificarla permite recuperar el reparto al maximizar.
 const displayedEditorPanelRatio = computed(() => {
-  const availableWidth = viewportWidth.value - displayedFilesPanelWidth.value - 16
+  const availableWidth = viewportWidth.value
+    - (filesSidebarCollapsed.value ? 0 : displayedFilesPanelWidth.value)
+    - (filesSidebarCollapsed.value ? 8 : 16)
   if (availableWidth <= 0) return 1
   const minimum = minimumEditorPreviewWidth(availableWidth)
   const minimumRatio = minimum / (availableWidth - minimum)
@@ -295,7 +298,7 @@ function beginPanelResize(event: PointerEvent, kind: PanelResizeKind) {
     kind,
     startX: event.clientX,
     startFilesWidth: mainContent.value.querySelector('.files-sidebar')?.getBoundingClientRect().width
-      ?? filesPanelWidth.value,
+      ?? (filesSidebarCollapsed.value ? 0 : filesPanelWidth.value),
     startEditorWidth: mainContent.value.querySelector('.editor-panel')?.getBoundingClientRect().width ?? 0,
     mainWidth: mainContent.value.getBoundingClientRect().width,
   }
@@ -383,8 +386,9 @@ function handlePanelResizeKeydown(event: KeyboardEvent, kind: PanelResizeKind) {
   } else {
     const separatorSpace = showPreview.value ? 16 : 8
     const currentFilesWidth = mainContent.value?.querySelector('.files-sidebar')?.getBoundingClientRect().width
-      ?? filesPanelWidth.value
-    const availableWidth = (mainContent.value?.clientWidth ?? 0) - currentFilesWidth - separatorSpace
+      ?? (filesSidebarCollapsed.value ? 0 : filesPanelWidth.value)
+    const availableWidth = (mainContent.value?.clientWidth ?? 0) - currentFilesWidth
+      - (filesSidebarCollapsed.value ? 8 : separatorSpace)
     const minPanelWidth = minimumEditorPreviewWidth(availableWidth)
     const maxEditorWidth = Math.max(minPanelWidth, availableWidth - minPanelWidth)
     const currentEditorWidth = mainContent.value?.querySelector('.editor-panel')?.getBoundingClientRect().width
@@ -982,6 +986,14 @@ onMounted(() => {
     <!-- Toolbar -->
     <div class="toolbar">
       <div class="toolbar-left">
+        <button
+          class="btn btn-small btn-secondary"
+          type="button"
+          :aria-label="filesSidebarCollapsed ? 'Mostrar archivos' : 'Ocultar archivos'"
+          :aria-expanded="!filesSidebarCollapsed"
+          aria-controls="files-sidebar"
+          @click="filesSidebarCollapsed = !filesSidebarCollapsed"
+        >{{ filesSidebarCollapsed ? '▸ Archivos' : '◂ Archivos' }}</button>
         <span class="doc-id">Documento: {{ docId }}</span>
       </div>
       <div class="toolbar-center">
@@ -1054,11 +1066,15 @@ onMounted(() => {
     <div
       ref="mainContent"
       class="main-content"
-      :class="{ 'preview-hidden': !showPreview, 'mobile-preview-active': mobilePanel === 'preview' }"
+      :class="{
+        'preview-hidden': !showPreview,
+        'mobile-preview-active': mobilePanel === 'preview',
+        'files-hidden': filesSidebarCollapsed,
+      }"
       :style="mainContentStyle"
     >
       <!-- Files Sidebar -->
-      <div class="panel files-sidebar">
+      <div v-if="!filesSidebarCollapsed" id="files-sidebar" class="panel files-sidebar">
         <div class="panel-header">
           Archivos
           <button class="btn btn-small btn-secondary" @click="createFile" title="Nuevo archivo">+</button>
@@ -1083,7 +1099,8 @@ onMounted(() => {
       </div>
 
       <div
-        class="panel-resizer"
+        v-if="!filesSidebarCollapsed"
+        class="panel-resizer files-resizer"
         role="separator"
         aria-orientation="vertical"
         aria-label="Ajustar ancho entre archivos y código"
@@ -1105,7 +1122,7 @@ onMounted(() => {
 
       <div
         v-if="showPreview"
-        class="panel-resizer"
+        class="panel-resizer editor-preview-resizer"
         role="separator"
         aria-orientation="vertical"
         aria-label="Ajustar ancho entre código y PDF"
@@ -1186,12 +1203,24 @@ onMounted(() => {
   gap: 12px;
 }
 
+.toolbar-left {
+  min-width: 0;
+}
+
+.toolbar-left > .btn {
+  flex-shrink: 0;
+}
+
 .toolbar-center {
   flex: 1;
   justify-content: center;
 }
 
 .doc-id {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-family: var(--mono, monospace);
   font-size: 13px;
   color: var(--text-h, #08060d);
@@ -1352,6 +1381,17 @@ onMounted(() => {
     minmax(160px, min(var(--files-panel-width, 220px), calc(100% - 248px)))
     8px
     minmax(240px, 1fr);
+}
+
+.main-content.files-hidden {
+  grid-template-columns:
+    minmax(0, var(--editor-panel-fr, 1fr))
+    8px
+    minmax(0, 1fr);
+}
+
+.main-content.files-hidden.preview-hidden {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .panel {
@@ -1529,6 +1569,17 @@ onMounted(() => {
       minmax(0, 1fr) !important;
   }
 
+  .main-content.files-hidden {
+    grid-template-columns:
+      minmax(0, var(--editor-panel-fr, 1fr))
+      8px
+      minmax(0, 1fr) !important;
+  }
+
+  .main-content.files-hidden.preview-hidden {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
   .main-content > .files-sidebar {
     width: auto;
     min-width: 0;
@@ -1582,7 +1633,12 @@ onMounted(() => {
       minmax(0, 1fr) !important;
   }
 
-  .main-content > .panel-resizer:nth-child(4),
+  .main-content.files-hidden,
+  .main-content.files-hidden.preview-hidden {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .main-content > .editor-preview-resizer,
   .main-content > .preview-panel {
     display: none;
   }
@@ -1594,6 +1650,10 @@ onMounted(() => {
   .main-content.mobile-preview-active > .preview-panel {
     display: flex;
     grid-column: 3;
+  }
+
+  .main-content.files-hidden.mobile-preview-active > .preview-panel {
+    grid-column: 1;
   }
 }
 
