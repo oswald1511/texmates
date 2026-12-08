@@ -53,11 +53,15 @@
     .toolbar .left, .toolbar .right { display: flex; align-items: center; gap: 8px; }
     .toolbar .left span:nth-child(2) { color: var(--secundario); font-family: Consolas, monospace; }
     .toolbar button { font-size: 11px; }
+    .toolbar .files-toggle { width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; padding: 0; }
+    .files-toggle svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
     .status { color: #65d5ad; white-space: nowrap; }
     .panels { display: grid; grid-template-columns: 155px minmax(0, 1fr) minmax(0, 1fr); min-height: 395px; }
     .panels > div + div { border-left: 1px solid var(--borde); }
     .panel-head { padding: 12px; background: var(--panel); border-bottom: 1px solid var(--borde); font-size: 12px; font-weight: 600; }
-    .file { margin: 10px 7px; padding: 8px; font-size: 12px; background: #ff2d651c; color: #ff9bb5; border-radius: 5px; }
+    .files-head { height: 42px; display: flex; align-items: center; justify-content: flex-end; padding: 4px 10px; }
+    .files-head button { width: 28px; height: 28px; display: inline-flex; justify-content: center; align-items: center; padding: 0; font-size: 19px; line-height: 1; }
+    .file { margin: 10px 7px; padding: 8px; font-size: 12px; background: #ff2d651c; color: #ff9bb5; border-radius: 5px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
     .file.other { background: none; color: var(--secundario); }
     .code { padding: 18px 10px; font: 12px/1.8 Consolas, monospace; white-space: pre; overflow: hidden; color: #e9dfef; }
     .line { color: #706b83; user-select: none; }
@@ -112,11 +116,11 @@
         <h2>Editor — el color acompaña, el contenido manda</h2>
         <div class="mock editor">
           <div class="toolbar">
-            <div class="left"><button class="secondary">◂ Archivos</button><span>Documento: ejemplo</span></div>
+            <div class="left"><button class="secondary files-toggle" type="button" aria-label="Ocultar archivos" title="Ocultar archivos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5a2 2 0 0 1 2-2h5l2 2H19a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></button><span>Documento: ejemplo</span></div>
             <div class="right"><button class="primary">Compilar PDF</button><button class="secondary">Ocultar Preview</button><span class="status">● Conectado</span></div>
           </div>
           <div class="panels">
-            <div><div class="panel-head">Archivos ＋</div><div class="file">▤ main.tex</div><div class="file other">▤ referencias.bib</div></div>
+            <div><div class="panel-head files-head"><button class="secondary" type="button" aria-label="Nuevo archivo" title="Nuevo archivo">+</button></div><div class="file">▤ main.tex</div><div class="file other">▤ referencias.bib</div></div>
             <div><div class="panel-head">Editor LaTeX: main.tex</div><div class="code"><span class="line">1  </span><span class="command">\documentclass</span><span class="brace">{article}</span>
 <span class="line">2  </span><span class="command">\begin</span><span class="brace">{document}</span>
 <span class="line">3  </span>
