@@ -1196,9 +1196,6 @@ onMounted(() => {
       <div v-if="showPreview" class="panel preview-panel">
         <div class="panel-header">
           Vista Previa PDF
-          <button class="btn btn-small" @click="compileLatex" :disabled="isCompiling">
-            {{ isCompiling ? '⏳' : '🔄' }}
-          </button>
         </div>
         <div class="preview-container">
           <iframe 
