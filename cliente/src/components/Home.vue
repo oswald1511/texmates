@@ -115,131 +115,234 @@ function copiarId() {
 
 <template>
   <div class="home-container">
-    <h1>Texmates - Editor LaTeX Colaborativo</h1>
-    
-    <div class="card">
-      <h3>Crear nuevo documento</h3>
-      <button @click="crearNuevoDocumento" :disabled="creating">
-        {{ creating ? 'Creando...' : 'Crear documento' }}
-      </button>
-      
-      <div v-if="showUrl" class="url-display">
-        <p>URL del documento:</p>
-        <div class="url-text">{{ showUrl }}</div>
-        <p class="small">Copiado al portapapeles. Comparte este enlace.</p>
+    <header class="home-header"><span class="brand-mark" aria-hidden="true">✦</span> texmates</header>
+    <main class="home-main">
+      <div class="eyebrow">EDITOR LATEX COLABORATIVO</div>
+      <h1>Una idea, muchas manos.</h1>
+      <p class="intro">Documentos LaTeX para crear y editar con tus compañeros en tiempo real.</p>
+
+      <div class="card">
+        <h2>Crear nuevo documento</h2>
+        <button class="create-button" @click="crearNuevoDocumento" :disabled="creating">
+          {{ creating ? 'Creando...' : 'Crear documento' }}
+        </button>
+
+        <div v-if="showUrl" class="url-display">
+          <p>URL del documento:</p>
+          <div class="url-text">{{ showUrl }}</div>
+          <p class="small">Copiado al portapapeles. Comparte este enlace.</p>
+        </div>
+
+        <div class="or-divider">o</div>
+
+        <h2>Unirse a documento existente</h2>
+        <div class="join-row">
+          <input
+            v-model="docId"
+            type="text"
+            aria-label="ID del documento"
+            placeholder="ID del documento"
+            @keyup.enter="irAlEditor"
+          />
+          <button class="join-button" @click="irAlEditor">Unirse</button>
+        </div>
+
+        <div v-if="docId" class="id-help">
+          <p class="small">Pega el ID o URL completa del documento</p>
+          <button @click="copiarId" class="copy-btn">Copiar ID</button>
+        </div>
       </div>
-      
-      <div class="or-divider">o</div>
-      
-      <h4>Unirse a documento existente</h4>
-      <input 
-        v-model="docId" 
-        type="text" 
-        placeholder="ID del documento"
-        @keyup.enter="irAlEditor"
-      />
-      <button @click="irAlEditor">Unirse</button>
-      
-      <div v-if="docId" class="id-help">
-        <p class="small">Pega el ID o URL completa del documento</p>
-        <button @click="copiarId" class="copy-btn">Copiar ID</button>
-      </div>
-    </div>
-    
-    <p class="note">Compartí el link para que otros colaboren en tiempo real</p>
+      <p class="note">Compartí el link para que otros colaboren en tiempo real</p>
+    </main>
   </div>
 </template>
 
 <style scoped>
 .home-container {
-  max-width: 600px;
-  margin: 100px auto;
-  padding: 20px;
-  text-align: center;
+  min-height: 100svh;
+  box-sizing: border-box;
+  padding: 32px max(24px, calc((100vw - 1120px) / 2));
+  background: radial-gradient(ellipse 70% 60% at 50% 42%, #38204c 0%, #1a102b 45%, var(--bg) 100%);
+}
+
+.home-header {
+  color: var(--text-h);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+
+.brand-mark {
+  color: var(--accent);
+  margin-right: 6px;
+}
+
+.home-main {
+  width: min(100%, 460px);
+  margin: clamp(64px, 12vh, 140px) auto 70px;
+}
+
+.eyebrow {
+  color: #d0b0e7;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.15em;
+}
+
+h1 {
+  color: var(--text-h);
+  font-size: clamp(36px, 5vw, 56px);
+  line-height: 1.08;
+  letter-spacing: -0.05em;
+  margin: 14px 0;
+}
+
+.intro {
+  color: var(--text);
+  font-size: 16px;
+  line-height: 1.6;
+  margin: 0 0 28px;
 }
 
 .card {
-  background: #282c34;
-  border-radius: 8px;
-  padding: 30px;
-  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+  padding: 24px;
+  background: rgba(21, 19, 33, 0.88);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
 }
 
-h1, h3, h4 {
-  color: #ffffff;
-  margin-bottom: 16px;
+h2 {
+  color: var(--text-h);
+  font-size: 14px;
+  font-weight: 600;
+  margin: 0 0 12px;
 }
 
 button {
-  background: #61dafb;
-  border: none;
-  padding: 12px 24px;
-  border-radius: 4px;
+  padding: 10px 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
   cursor: pointer;
-  font-size: 16px;
-  font-weight: bold;
-  margin: 5px;
+  font-size: 14px;
+  font-weight: 600;
+  transition: background-color .15s, border-color .15s;
 }
 
-button:hover:not(:disabled) {
-  background: #2181c9;
+.create-button {
+  background: var(--accent-button);
+  border-color: var(--accent-button);
+  color: #fff;
+  box-shadow: 0 6px 24px rgba(255, 45, 101, .24);
+}
+
+.create-button:hover:not(:disabled) {
+  background: #bd1745;
+  border-color: #bd1745;
+}
+
+.join-button, .copy-btn {
+  background: var(--surface-raised);
+  color: var(--text-h);
+}
+
+.join-button:hover, .copy-btn:hover {
+  background: var(--accent-bg);
+  border-color: var(--accent-border);
+}
+
+button:focus-visible, input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 button:disabled {
-  background: #444;
+  opacity: .6;
   cursor: not-allowed;
 }
 
+.join-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 input {
+  box-sizing: border-box;
+  min-width: 0;
   width: 100%;
-  padding: 10px;
-  margin: 10px 0;
-  border-radius: 4px;
-  border: 1px solid #444;
-  background: #1a1a1a;
-  color: #ffffff;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-h);
+  font-size: 14px;
+}
+
+input::placeholder {
+  color: var(--text);
 }
 
 .or-divider {
-  color: #888;
-  margin: 20px 0;
-  font-weight: bold;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 22px 0;
+  color: var(--text);
+  font-size: 12px;
+}
+
+.or-divider::before, .or-divider::after {
+  content: '';
+  height: 1px;
+  flex: 1;
+  background: var(--border);
 }
 
 .url-display {
-  margin-top: 15px;
-  padding: 10px;
-  background: #1a1a1a;
-  border-radius: 4px;
+  margin-top: 16px;
+  padding: 12px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text-h);
+  font-size: 13px;
 }
 
 .url-text {
-  font-family: monospace;
+  font-family: var(--mono);
   font-size: 12px;
   word-break: break-all;
-  color: #4fc3f7;
-  margin: 5px 0;
+  color: #ff9bb5;
+  margin: 8px 0;
 }
 
 .small {
-  color: #888;
+  color: var(--text);
   font-size: 12px;
-  margin: 5px 0;
+  margin: 6px 0;
 }
 
 .copy-btn {
-  background: #4fc3f7;
-  padding: 8px 16px;
-  font-size: 14px;
+  padding: 7px 11px;
+  font-size: 12px;
 }
 
 .id-help {
-  margin-top: 10px;
+  margin-top: 14px;
 }
 
 .note {
-  color: #888;
-  margin-top: 30px;
-  font-size: 14px;
+  color: var(--text);
+  margin-top: 18px;
+  font-size: 13px;
+  text-align: center;
+}
+
+@media (max-width: 520px) {
+  .home-container { padding: 22px 16px; }
+  .home-main { margin-top: 72px; }
+  .card { padding: 20px; }
+  .intro { font-size: 14px; }
 }
 </style>

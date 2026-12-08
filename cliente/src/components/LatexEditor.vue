@@ -1043,7 +1043,11 @@ onMounted(() => {
           :aria-expanded="!filesSidebarCollapsed"
           aria-controls="files-sidebar"
           @click="filesSidebarCollapsed = !filesSidebarCollapsed"
-        >{{ filesSidebarCollapsed ? '▸ Archivos' : '◂ Archivos' }}</button>
+        >
+          <svg class="files-toggle-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M3 6.5a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+          </svg>
+        </button>
         <span class="doc-id">Documento: {{ docId }}</span>
       </div>
       <div class="toolbar-center">
@@ -1060,7 +1064,13 @@ onMounted(() => {
         </button>
       </div>
       <div class="toolbar-right">
-        <span class="sync-status">{{ presenceConnected ? '● Conectado' : '○ Desconectado' }}</span>
+        <span
+          v-if="!presenceConnected"
+          class="sync-status"
+          role="status"
+          aria-label="Desconectado"
+          title="Desconectado"
+        >●</span>
         <!-- Presence / Usuarios conectados -->
         <div class="presence-avatars" v-if="connectedUsers.length > 0">
           <div 
@@ -1126,8 +1136,7 @@ onMounted(() => {
       <!-- Files Sidebar -->
       <div v-if="!filesSidebarCollapsed" id="files-sidebar" class="panel files-sidebar">
         <div class="panel-header">
-          Archivos
-          <button class="btn btn-small btn-secondary" @click="createFile" title="Nuevo archivo">+</button>
+          <button class="btn btn-small btn-secondary" @click="createFile" aria-label="Nuevo archivo" title="Nuevo archivo">+</button>
         </div>
         <div class="files-list">
           <div 
@@ -1138,7 +1147,6 @@ onMounted(() => {
             @click="switchFile(fileName)"
             @contextmenu.prevent="deleteFile(fileName)"
             :title="fileName"
-            style="cursor: pointer; padding: 8px; border: 1px solid transparent; transition: background 0.15s;"
           >
             <span class="file-icon" style="user-select: text;">{{ getFileIcon(fileName) }}</span>
             <span class="file-name" style="user-select: text;">{{ fileName }}</span>
@@ -1240,9 +1248,9 @@ onMounted(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 8px 16px;
-  background: var(--code-bg, #f4f3ec);
-  border-bottom: 1px solid var(--border, #e5e4e7);
+  padding: 8px 14px;
+  background: #100e1b;
+  border-bottom: 1px solid var(--border);
   flex-shrink: 0;
   gap: 16px;
 }
@@ -1257,8 +1265,21 @@ onMounted(() => {
   min-width: 0;
 }
 
+.files-toggle-icon {
+  width: 18px;
+  height: 18px;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .toolbar-left > .btn {
   flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  justify-content: center;
 }
 
 .toolbar-center {
@@ -1273,28 +1294,27 @@ onMounted(() => {
   white-space: nowrap;
   font-family: var(--mono, monospace);
   font-size: 13px;
-  color: var(--text-h, #08060d);
-  background: var(--bg, #fff);
-  padding: 4px 8px;
-  border-radius: 4px;
-  border: 1px solid var(--border, #e5e4e7);
+  color: var(--text);
+  background: var(--surface);
+  padding: 6px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
 }
 
 .sync-status {
-  font-size: 12px;
-  color: #22c55e;
-  font-family: var(--mono, monospace);
+  font-size: 14px;
+  color: #ef778c;
 }
 
 /* Buttons */
 .btn {
   padding: 8px 16px;
-  border-radius: 6px;
+  border-radius: 8px;
   border: 1px solid transparent;
   font-size: 14px;
   font-weight: 500;
   cursor: pointer;
-  transition: all 0.2s;
+  transition: background-color 0.15s, border-color 0.15s;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -1306,24 +1326,31 @@ onMounted(() => {
 }
 
 .btn-primary {
-  background: var(--accent, #aa3bff);
+  background: var(--accent-button);
   color: white;
-  border-color: var(--accent, #aa3bff);
+  border-color: var(--accent-button);
+  box-shadow: 0 6px 24px rgba(255, 45, 101, .2);
 }
 
 .btn-primary:hover:not(:disabled) {
-  filter: brightness(1.1);
+  background: #bd1745;
+  border-color: #bd1745;
 }
 
 .btn-secondary {
-  background: var(--social-bg, rgba(244, 243, 236, 0.5));
-  color: var(--text-h, #08060d);
-  border-color: var(--border, #e5e4e7);
+  background: var(--surface-raised);
+  color: var(--text-h);
+  border-color: var(--border);
 }
 
 .btn-secondary:hover:not(:disabled) {
-  background: var(--accent-bg, rgba(170, 59, 255, 0.1));
-  border-color: var(--accent-border, rgba(170, 59, 255, 0.5));
+  background: var(--accent-bg);
+  border-color: var(--accent-border);
+}
+
+.btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .btn-small {
@@ -1346,8 +1373,8 @@ onMounted(() => {
 
 /* Error Banner */
 .error-banner {
-  background: #fef2f2;
-  border: 1px solid #fecaca;
+  background: #321723;
+  border: 1px solid #804253;
   border-radius: 8px;
   padding: 12px 16px;
   margin: 12px 16px;
@@ -1362,14 +1389,14 @@ onMounted(() => {
   justify-content: space-between;
   align-items: center;
   font-weight: 600;
-  color: #dc2626;
+  color: #ff9bb5;
 }
 
 .error-message {
   margin: 0;
   font-family: var(--mono, monospace);
   font-size: 13px;
-  color: #dc2626;
+  color: #ffd4de;
   white-space: pre-wrap;
   word-break: break-word;
   max-height: 150px;
@@ -1377,30 +1404,30 @@ onMounted(() => {
 }
 
 .error-log {
-  border-top: 1px solid #fecaca;
+  border-top: 1px solid #804253;
   padding-top: 8px;
   margin-top: 4px;
 }
 
 .log-toggle {
   cursor: pointer;
-  color: #dc2626;
+  color: #ff9bb5;
   font-size: 12px;
   text-decoration: underline;
   user-select: none;
 }
 
 .log-toggle:hover {
-  color: #b91c1c;
+  color: #ffd4de;
 }
 
 .error-log pre {
   margin: 8px 0 0;
   font-family: var(--mono, monospace);
   font-size: 11px;
-  color: #7f1d1d;
-  background: #fff;
-  border: 1px solid #fecaca;
+  color: #ffd4de;
+  background: #20101b;
+  border: 1px solid #804253;
   border-radius: 4px;
   padding: 8px;
   max-height: 300px;
@@ -1447,17 +1474,17 @@ onMounted(() => {
 .panel {
   display: flex;
   flex-direction: column;
-  background: var(--bg, #fff);
+  background: var(--bg);
   min-width: 0;
 }
 
 .files-sidebar {
-  border-right: 1px solid var(--border, #e5e4e7);
+  border-right: 1px solid var(--border);
 }
 
 .editor-panel {
   min-width: 0;
-  border-right: 1px solid var(--border, #e5e4e7);
+  border-right: 1px solid var(--border);
   overflow: hidden; /* CodeMirror maneja su propio scroll */
   min-height: 0; /* Crucial para que flex: 1 funcione correctamente en columnas */
 }
@@ -1482,7 +1509,7 @@ onMounted(() => {
   position: absolute;
   inset: 0 auto 0 3px;
   width: 2px;
-  background: transparent;
+  background: var(--border);
   transition: background-color 0.15s;
 }
 
@@ -1500,11 +1527,11 @@ onMounted(() => {
   justify-content: space-between;
   align-items: center;
   padding: 8px 12px;
-  background: var(--code-bg, #f4f3ec);
-  border-bottom: 1px solid var(--border, #e5e4e7);
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
   font-size: 13px;
   font-weight: 500;
-  color: var(--text-h, #08060d);
+  color: var(--text-h);
   flex-shrink: 0;
 }
 
@@ -1520,6 +1547,8 @@ onMounted(() => {
 .editor-container :deep(.cm-editor) {
   height: 100% !important;
   flex: 1 1 auto !important;
+  background: var(--bg) !important;
+  color: #e9dfef;
 }
 
 .editor-container :deep(.cm-scroller) {
@@ -1532,7 +1561,7 @@ onMounted(() => {
 
 .editor-container :deep(.cm-content) {
   padding: 12px 16px !important;
-  caret-color: var(--text, #abb2bf) !important;
+  caret-color: var(--text-h) !important;
   text-align: left !important;
 }
 
@@ -1542,29 +1571,17 @@ onMounted(() => {
 
 /* Line numbers / gutter styles */
 .editor-container :deep(.cm-gutters) {
-  background: var(--code-bg, #f4f3ec) !important;
-  border-right: 1px solid var(--border, #e5e4e7) !important;
+  background: var(--surface) !important;
+  border-right: 1px solid var(--border) !important;
   padding: 0 8px !important;
 }
 
 .editor-container :deep(.cm-lineNumbers .cm-gutterElement) {
-  color: var(--text, #6b6375) !important;
+  color: var(--text) !important;
   padding-right: 12px !important;
   font-size: 12px !important;
   font-family: var(--mono, ui-monospace, Consolas, monospace) !important;
   user-select: none !important;
-}
-
-/* Dark mode for gutters */
-@media (prefers-color-scheme: dark) {
-  .editor-container :deep(.cm-gutters) {
-    background: #1e1e2e !important;
-    border-right: 1px solid #313244 !important;
-  }
-  
-  .editor-container :deep(.cm-lineNumbers .cm-gutterElement) {
-    color: #6c7086 !important;
-  }
 }
 
 /* Preview Container */
@@ -1572,7 +1589,7 @@ onMounted(() => {
   flex: 1;
   position: relative;
   min-height: 0;
-  background: #f0f0f0;
+  background: #1a1726;
 }
 
 /* El iframe del PDF interrumpe el arrastre incluso con pointer capture.
@@ -1599,7 +1616,8 @@ onMounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--text, #6b6375);
+  color: var(--text);
+  background: #1a1726;
   font-size: 14px;
   text-align: center;
   padding: 24px;
@@ -1738,55 +1756,13 @@ onMounted(() => {
   }
 }
 
-/* Dark mode support */
-@media (prefers-color-scheme: dark) {
-  .error-banner {
-    background: #7f1d1d;
-    border-color: #991b1b;
-  }
-  
-  .error-header {
-    color: #fca5a5;
-  }
-  
-  .error-message {
-    color: #fca5a5;
-  }
-  
-  .error-log {
-    border-color: #991b1b;
-  }
-  
-  .log-toggle {
-    color: #fca5a5;
-  }
-  
-  .log-toggle:hover {
-    color: #fecaca;
-  }
-  
-  .error-log pre {
-    color: #fecaca;
-    background: #450a0a;
-    border-color: #991b1b;
-  }
-  
-  .preview-placeholder {
-    color: var(--text, #9ca3af);
-  }
-  
-  .pdf-preview {
-    background: #1f2028;
-  }
-}
-
 /* Files Sidebar */
 .files-sidebar {
   width: auto;
   min-width: 0;
   max-width: none;
-  border-right: 1px solid var(--border, #e5e4e7);
-  background: var(--code-bg, #f4f3ec);
+  border-right: 1px solid var(--border);
+  background: var(--bg);
   flex-shrink: 0;
   overflow: hidden;
   display: flex;
@@ -1794,15 +1770,27 @@ onMounted(() => {
 }
 
 .files-sidebar .panel-header {
-  background: var(--code-bg, #f4f3ec);
-  border-bottom: 1px solid var(--border, #e5e4e7);
-  padding: 8px 12px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  padding: 5px 10px;
+  justify-content: flex-end;
+  min-height: 42px;
+  box-sizing: border-box;
+}
+
+.files-sidebar .panel-header .btn {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  justify-content: center;
+  padding: 0;
+  font-size: 18px;
 }
 
 .files-list {
   flex: 1;
   overflow-y: auto;
-  padding: 8px 4px;
+  padding: 10px 7px;
 }
 
 .file-item {
@@ -1810,7 +1798,8 @@ onMounted(() => {
   align-items: center;
   gap: 8px;
   padding: 6px 10px;
-  border-radius: 6px;
+  border-radius: 5px;
+  color: var(--text);
   cursor: pointer;
   transition: background 0.15s;
   position: relative;
@@ -1818,11 +1807,12 @@ onMounted(() => {
 }
 
 .file-item:hover {
-  background: var(--accent-bg, rgba(170, 59, 255, 0.1));
+  background: var(--surface-raised);
 }
 
 .file-item.active {
-  background: var(--accent-bg, rgba(170, 59, 255, 0.2));
+  background: var(--accent-bg);
+  color: #ff9bb5;
   font-weight: 500;
 }
 
@@ -1830,7 +1820,7 @@ onMounted(() => {
   font-size: 14px;
   width: 18px;
   text-align: center;
-  color: var(--text-h, #08060d);
+  color: #c5a2ff;
 }
 
 .file-name {
@@ -1843,8 +1833,8 @@ onMounted(() => {
 
 .file-main-badge {
   font-size: 10px;
-  background: var(--accent, #aa3bff);
-  color: white;
+  background: var(--accent-bg);
+  color: #ff9bb5;
   padding: 1px 6px;
   border-radius: 10px;
   font-weight: 600;
@@ -1857,7 +1847,7 @@ onMounted(() => {
   align-items: center;
   justify-content: center;
   border-radius: 4px;
-  color: var(--text, #6b6375);
+  color: var(--text);
   font-size: 16px;
   line-height: 1;
   opacity: 0;
@@ -1869,33 +1859,34 @@ onMounted(() => {
 }
 
 .file-delete:hover {
-  background: #fee2e2;
-  color: #dc2626;
+  background: #321723;
+  color: #ff9bb5;
 }
 
 /* Presence / Usuarios conectados */
 .presence-avatars {
   display: flex;
   gap: 4px;
-  margin-right: 8px;
+  margin-right: 0;
 }
 
 .presence-avatar {
-  width: 32px;
-  height: 32px;
+  width: 27px;
+  height: 27px;
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
+  background-color: #18764e !important;
   color: white;
-  font-size: 11px;
-  font-weight: 600;
+  font-size: 10px;
+  font-weight: 700;
   font-family: var(--sans, system-ui, sans-serif);
   position: relative;
   cursor: default;
   transition: transform 0.15s, box-shadow 0.15s;
-  border: 2px solid white;
-  box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+  border: 1px solid #58d69d;
+  box-shadow: none;
 }
 
 .presence-avatar:hover {
@@ -1906,18 +1897,11 @@ onMounted(() => {
 
 .presence-avatar.current-user {
   margin-left: 4px;
-  border-color: var(--accent, #aa3bff);
+  border-color: #58d69d;
 }
 
 .presence-indicator {
-  position: absolute;
-  bottom: -2px;
-  right: -2px;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  border: 2px solid white;
-  animation: pulse 2s infinite;
+  display: none;
 }
 
 @keyframes pulse {
