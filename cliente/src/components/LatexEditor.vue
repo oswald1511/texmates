@@ -214,6 +214,8 @@ let cursorUpdateScheduled = false
 type PanelResizeKind = 'files-editor' | 'editor-preview'
 type ActivePanelResize = {
   kind: PanelResizeKind
+  pointerId: number
+  separator: HTMLElement
   startX: number
   startFilesWidth: number
   startEditorWidth: number
@@ -276,17 +278,24 @@ function clamp(value: number, minimum: number, maximum: number): number {
 }
 
 function beginPanelResize(event: PointerEvent, kind: PanelResizeKind) {
-  if (!mainContent.value) return
+  if (!mainContent.value || activePanelResize || !event.isPrimary) return
 
   event.preventDefault()
+  const separator = event.currentTarget as HTMLElement
   activePanelResize = {
     kind,
+    pointerId: event.pointerId,
+    separator,
     startX: event.clientX,
     startFilesWidth: mainContent.value.querySelector('.files-sidebar')?.getBoundingClientRect().width
       ?? (filesSidebarCollapsed.value ? 0 : filesPanelWidth.value),
     startEditorWidth: mainContent.value.querySelector('.editor-panel')?.getBoundingClientRect().width ?? 0,
     mainWidth: mainContent.value.getBoundingClientRect().width,
   }
+  // Mantener los eventos aunque el puntero entre al iframe del PDF.
+  separator.setPointerCapture(event.pointerId)
+  separator.addEventListener('lostpointercapture', endPanelResize)
+  mainContent.value.classList.add('resizing-panels')
   document.body.style.cursor = 'col-resize'
   document.body.style.userSelect = 'none'
   window.addEventListener('pointermove', updatePanelResize)
@@ -295,7 +304,7 @@ function beginPanelResize(event: PointerEvent, kind: PanelResizeKind) {
 }
 
 function updatePanelResize(event: PointerEvent) {
-  if (!activePanelResize) return
+  if (!activePanelResize || event.pointerId !== activePanelResize.pointerId) return
 
   const resize = activePanelResize
   const deltaX = event.clientX - resize.startX
@@ -331,9 +340,13 @@ function updatePanelResize(event: PointerEvent) {
   editorPanelRatio.value = editorWidth / Math.max(minPanelWidth, availableWidth - editorWidth)
 }
 
-function endPanelResize() {
-  if (!activePanelResize) return
+function endPanelResize(event?: PointerEvent) {
+  if (!activePanelResize || (event && event.pointerId !== activePanelResize.pointerId)) return
+  const { separator, pointerId } = activePanelResize
   activePanelResize = null
+  separator.removeEventListener('lostpointercapture', endPanelResize)
+  if (separator.hasPointerCapture(pointerId)) separator.releasePointerCapture(pointerId)
+  mainContent.value?.classList.remove('resizing-panels')
   document.body.style.cursor = ''
   document.body.style.userSelect = ''
   window.removeEventListener('pointermove', updatePanelResize)
@@ -1560,6 +1573,16 @@ onMounted(() => {
   position: relative;
   min-height: 0;
   background: #f0f0f0;
+}
+
+/* El iframe del PDF interrumpe el arrastre incluso con pointer capture.
+   La capa solo existe mientras se mueve un separador. */
+.main-content.resizing-panels .preview-container::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  cursor: col-resize;
 }
 
 .pdf-preview {
