@@ -6,6 +6,7 @@ import { createServer, IncomingMessage, ServerResponse } from 'http'
 import { dirname, join } from 'path'
 import { fileURLToPath } from 'url'
 import { compileLatex } from './compile.js'
+import { setupPresence } from './presence.js'
 
 // Obtener el directorio del archivo actual
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -84,8 +85,35 @@ const httpServer = createServer(async (req: IncomingMessage, res: ServerResponse
 })
 
 // WebSocket server para Automerge
-const wsServer = new WebSocketServer({ server: httpServer })
+const wsServer = new WebSocketServer({ noServer: true })
+const presenceServer = new WebSocketServer({ noServer: true, maxPayload: 4096 })
 const wss = new NodeWSServerAdapter(wsServer)
+setupPresence(presenceServer)
+
+httpServer.on('upgrade', (request, socket, head) => {
+  const path = new URL(request.url ?? '/', 'http://localhost').pathname
+  if (path === '/presence') {
+    const origin = request.headers.origin
+    try {
+      if (!origin || new URL(origin).hostname !== new URL(`http://${request.headers.host}`).hostname) {
+        socket.destroy()
+        return
+      }
+    } catch {
+      socket.destroy()
+      return
+    }
+    presenceServer.handleUpgrade(request, socket, head, ws => {
+      presenceServer.emit('connection', ws, request)
+    })
+  } else if (path === '/') {
+    wsServer.handleUpgrade(request, socket, head, ws => {
+      wsServer.emit('connection', ws, request)
+    })
+  } else {
+    socket.destroy()
+  }
+})
 
 // Crear el repositorio de Automerge con el adaptador de red
 const repo = new Repo({

@@ -33,23 +33,8 @@ type RemoteCursor = {
 // Tipo para el proyecto multi-archivo con cursors de colaboración
 type ProjectData = {
   files: Record<string, string>
-  // Cursors de colaboración: mapeado por userId a su posición actual
-  cursors: Record<string, RemoteCursor>
-}
-
-function sameRemoteCursor(a: RemoteCursor | undefined, b: RemoteCursor): boolean {
-  return !!a
-    && a.anchor === b.anchor
-    && a.head === b.head
-    && a.anchorLine === b.anchorLine
-    && a.anchorColumn === b.anchorColumn
-    && a.headLine === b.headLine
-    && a.headColumn === b.headColumn
-    && a.file === b.file
-    && a.fileHash === b.fileHash
-    && a.userId === b.userId
-    && a.userName === b.userName
-    && a.userColor === b.userColor
+  // Campo heredado: los cursores nuevos se envían por WebSocket y no se guardan.
+  cursors?: Record<string, RemoteCursor>
 }
 
 function hashText(text: string): string {
@@ -414,11 +399,11 @@ function scheduleLocalCursorUpdate() {
   })
 }
 
-// Actualizar cursor local en el documento Automerge
+// La presencia es efímera: nunca se escribe en el documento Automerge.
 function updateLocalCursor(anchor: number, head: number) {
-  if (!docHandle) return
+  if (presenceSocket?.readyState !== WebSocket.OPEN) return
   const editorDoc = view.value?.state.doc
-  const text = editorDoc?.toString() ?? docHandle.doc()?.files[activeFile.value] ?? ''
+  const text = editorDoc?.toString() ?? projectFiles.value[activeFile.value] ?? ''
   const anchorLine = editorDoc?.lineAt(anchor)
   const headLine = editorDoc?.lineAt(head)
   const linePositions = anchorLine && headLine
@@ -430,39 +415,25 @@ function updateLocalCursor(anchor: number, head: number) {
       }
     : {}
 
-  docHandle.change(d => {
-    if (!d.cursors) d.cursors = {}
-    d.cursors[currentUserId.value] = {
+  presenceSocket.send(JSON.stringify({
+    type: 'cursor',
+    cursor: {
       anchor,
       head,
       ...linePositions,
       file: activeFile.value,
       fileHash: hashText(text),
-      userId: currentUserId.value,
-      userName: currentUserName.value,
-      userColor: currentUserColor.value
-    }
-  })
-}
-
-// Eliminar cursor local al desmontar o cambiar de archivo
-function clearLocalCursor() {
-  if (!docHandle) return
-  
-  docHandle.change(d => {
-    if (d.cursors && d.cursors[currentUserId.value]) {
-      delete d.cursors[currentUserId.value]
-    }
-  })
+    },
+  }))
 }
 
 // Posiciones locales de cursors por usuario (se remapean con los cambios del documento).
 const userCursors = ref<Record<string, RemoteCursor>>({})
+type LiveUser = { sessionId: string; userName: string; userColor: string; cursor?: RemoteCursor }
+const liveUsers = ref<Record<string, LiveUser>>({})
+const presenceConnected = ref(false)
 
-// Computed: usuarios remotos conectados (excluyendo al actual)
-const connectedUsers = computed(() => {
-  return Object.values(userCursors.value).filter(c => c.userId !== currentUserId.value)
-})
+const connectedUsers = computed(() => Object.values(liveUsers.value))
 
 // Obtener iniciales del nombre
 function getInitials(name: string): string {
@@ -494,13 +465,11 @@ const cursorDecorations = computed(() => {
   }
   
   const currentFile = activeFile.value
-  const myUserId = currentUserId.value
   const editorDoc = view.value?.state.doc
   
   const decoList: any[] = []
   
-  Object.entries(userCursors.value).forEach(([userId, cursor]) => {
-    if (userId === myUserId) return // No mostrar propio cursor
+  Object.values(userCursors.value).forEach(cursor => {
     if (cursor.file !== currentFile) return // Solo mostrar cursors del archivo actual
     
     const fileLength = editorDoc?.length ?? docState.files[currentFile]?.length ?? 0
@@ -551,6 +520,9 @@ function refreshCursors() {
 let repo: Repo | null = null
 let docHandle: RepoDocHandle<ProjectData> | null = null
 let removeDocChangeListener: (() => void) | null = null
+let presenceSocket: WebSocket | null = null
+let presenceRetry: number | null = null
+let presenceActive = false
 let pdfBlobUrl: string | null = null
 let previewResizeTimer: number | null = null
 let previewResizeObserver: ResizeObserver | null = null
@@ -567,6 +539,93 @@ function schedulePdfPreviewFit() {
       pdfPreviewKey.value++
     }
   }, 250)
+}
+
+function connectPresence() {
+  if (!presenceActive || !docId.value) return
+  const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
+  const socket = new WebSocket(`${protocol}//${location.hostname}:3001/presence?doc=${encodeURIComponent(docId.value)}`)
+  presenceSocket = socket
+  socket.onopen = () => {
+    socket.send(JSON.stringify({
+      type: 'join',
+      userName: currentUserName.value,
+      userColor: currentUserColor.value,
+    }))
+  }
+  socket.onmessage = event => {
+    if (presenceSocket !== socket) return
+    let message: any
+    try {
+      message = JSON.parse(event.data)
+    } catch {
+      return
+    }
+    const updateCursor = (sessionId: string, cursor: RemoteCursor) => {
+      const user = liveUsers.value[sessionId]
+      if (!user || !cursor) return
+      userCursors.value = {
+        ...userCursors.value,
+        [sessionId]: {
+          ...cursor,
+          userId: sessionId,
+          userName: user.userName,
+          userColor: user.userColor,
+        },
+      }
+      refreshCursors()
+    }
+    if (message.type === 'snapshot' && Array.isArray(message.users)) {
+      presenceConnected.value = true
+      const users: Record<string, LiveUser> = {}
+      const cursors: Record<string, RemoteCursor> = {}
+      for (const user of message.users as LiveUser[]) {
+        if (typeof user.sessionId !== 'string') continue
+        users[user.sessionId] = user
+        if (user.cursor) cursors[user.sessionId] = {
+          ...user.cursor,
+          userId: user.sessionId,
+          userName: user.userName,
+          userColor: user.userColor,
+        }
+      }
+      liveUsers.value = users
+      userCursors.value = cursors
+      refreshCursors()
+      const selection = view.value?.state.selection.main
+      if (selection) updateLocalCursor(selection.anchor, selection.head)
+    } else if (message.type === 'joined' && message.user?.sessionId) {
+      liveUsers.value = { ...liveUsers.value, [message.user.sessionId]: message.user }
+    } else if (message.type === 'cursor' && typeof message.sessionId === 'string') {
+      updateCursor(message.sessionId, message.cursor)
+    } else if (message.type === 'left' && typeof message.sessionId === 'string') {
+      const users = { ...liveUsers.value }
+      const cursors = { ...userCursors.value }
+      delete users[message.sessionId]
+      delete cursors[message.sessionId]
+      liveUsers.value = users
+      userCursors.value = cursors
+      refreshCursors()
+    }
+  }
+  socket.onclose = () => {
+    if (presenceSocket !== socket) return
+    presenceSocket = null
+    presenceConnected.value = false
+    liveUsers.value = {}
+    userCursors.value = {}
+    refreshCursors()
+    if (presenceActive) presenceRetry = window.setTimeout(connectPresence, 1000)
+  }
+}
+
+function stopPresence() {
+  presenceActive = false
+  if (presenceRetry !== null) window.clearTimeout(presenceRetry)
+  presenceRetry = null
+  presenceSocket?.close()
+  presenceSocket = null
+  presenceConnected.value = false
 }
 
 // Obtener el docId de la URL
@@ -623,9 +682,6 @@ function deleteFile(name: string) {
   docHandle.change(d => {
     if (!d.files) d.files = {}
     delete d.files[name]
-    if (d.cursors && d.cursors[currentUserId.value]?.file === name) {
-      delete d.cursors[currentUserId.value]
-    }
   })
 
   projectFiles.value = { ...docHandle.doc()!.files }
@@ -865,7 +921,6 @@ async function initEditor() {
       console.log('  -> docHandle es null, creando documento nuevo...')
       docHandle = await repo.create<ProjectData>({
         files: { 'main.tex': '\\documentclass{article}\n\\begin{document}\n\\end{document}' },
-        cursors: {}
       } as ProjectData)
       console.log('✓ Documento creado:', docHandle.documentId)
     }
@@ -892,10 +947,6 @@ async function initEditor() {
         ? 'main.tex'
         : Object.keys(initDoc.files)[0] ?? 'main.tex'
       currentDoc.value = initDoc
-      userCursors.value = { ...initDoc.cursors }
-      if (!initDoc.cursors) {
-        docHandle.change(d => { d.cursors = {} })
-      }
     }
 
     // El plugin aplica transacciones de CodeMirror a Automerge y reconcilia cambios remotos.
@@ -903,22 +954,8 @@ async function initEditor() {
       const doc = payload.doc
       if (!doc?.files) return
 
-      const previousCursors = (currentDoc.value?.cursors ?? {}) as Record<string, RemoteCursor>
-      const nextCursors = (doc.cursors ?? {}) as Record<string, RemoteCursor>
-      const nextUserCursors = { ...userCursors.value }
-
-      for (const userId of Object.keys(nextUserCursors)) {
-        if (!nextCursors[userId]) delete nextUserCursors[userId]
-      }
-      for (const [userId, cursor] of Object.entries(nextCursors)) {
-        if (!sameRemoteCursor(previousCursors[userId], cursor)) {
-          nextUserCursors[userId] = cursor
-        }
-      }
-
       projectFiles.value = { ...doc.files }
       currentDoc.value = doc
-      userCursors.value = nextUserCursors
       queueMicrotask(refreshCursors)
 
       if (projectFiles.value[activeFile.value] === undefined) {
@@ -942,6 +979,8 @@ async function initEditor() {
     }
 
     createEditorView(activeFile.value)
+    presenceActive = true
+    connectPresence()
     updateLocalCursor(0, 0)
     refreshCursors()
     console.log('✓ Editor inicializado correctamente')
@@ -952,6 +991,7 @@ async function initEditor() {
 
 // Limpiar al desmontar
 onUnmounted(() => {
+  stopPresence()
   window.removeEventListener('resize', schedulePdfPreviewFit)
   window.removeEventListener('resize', updateViewportWidth)
   if (previewResizeTimer !== null) window.clearTimeout(previewResizeTimer)
@@ -963,9 +1003,6 @@ onUnmounted(() => {
   editorView?.destroy()
   removeDocChangeListener?.()
   removeDocChangeListener = null
-  if (docHandle) {
-    clearLocalCursor()
-  }
   cleanup()
 })
 
@@ -1010,12 +1047,12 @@ onMounted(() => {
         </button>
       </div>
       <div class="toolbar-right">
-        <span class="sync-status">● Conectado</span>
+        <span class="sync-status">{{ presenceConnected ? '● Conectado' : '○ Desconectado' }}</span>
         <!-- Presence / Usuarios conectados -->
         <div class="presence-avatars" v-if="connectedUsers.length > 0">
           <div 
             v-for="cursor in connectedUsers" 
-            :key="cursor.userId"
+            :key="cursor.sessionId"
             class="presence-avatar"
             :style="{ backgroundColor: cursor.userColor }"
             :title="`${cursor.userName}`"
@@ -1025,7 +1062,7 @@ onMounted(() => {
           </div>
         </div>
         <!-- Usuario actual -->
-        <div class="presence-avatar current-user" :style="{ backgroundColor: currentUserColorDisplay }" :title="currentUserNameDisplay + ' (tú)'">
+        <div v-if="presenceConnected" class="presence-avatar current-user" :style="{ backgroundColor: currentUserColorDisplay }" :title="currentUserNameDisplay + ' (tú)'">
           {{ getInitials(currentUserNameDisplay) }}
           <span class="presence-indicator" :style="{ backgroundColor: currentUserColorDisplay }"></span>
         </div>
