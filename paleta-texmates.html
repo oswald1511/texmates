@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Texmates — vista previa de paleta</title>
+  <style>
+    :root {
+      --fondo: #090a13;
+      --panel: #151321;
+      --panel-alto: #1d192c;
+      --texto: #f6f4fa;
+      --secundario: #a5a1b5;
+      --acento: #ff2d65;
+      --borde: #30293f;
+      --violeta: #7b4cc0;
+      font-family: "Segoe UI", system-ui, sans-serif;
+      color: var(--texto);
+      background: var(--fondo);
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    button, input { font: inherit; }
+    button { cursor: default; }
+    .page { max-width: 1320px; margin: auto; padding: 44px 32px 80px; }
+    .eyebrow { color: var(--acento); text-transform: uppercase; letter-spacing: .18em; font-size: 11px; font-weight: 700; }
+    h1 { font-size: clamp(32px, 4vw, 52px); letter-spacing: -.05em; margin: 10px 0; }
+    .intro { color: var(--secundario); line-height: 1.6; max-width: 670px; margin: 0 0 30px; }
+    .swatches { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 10px; margin-bottom: 50px; }
+    .swatch { border: 1px solid var(--borde); border-radius: 12px; overflow: hidden; background: var(--panel); min-width: 0; }
+    .color { height: 76px; background: var(--sample); border-bottom: 1px solid #ffffff1c; }
+    .swatch small, .swatch code { display: block; padding: 0 12px; }
+    .swatch small { color: var(--secundario); padding-top: 12px; font-size: 12px; }
+    .swatch code { padding-top: 4px; padding-bottom: 14px; font-size: 12px; white-space: nowrap; }
+    .examples { display: grid; grid-template-columns: minmax(270px, .85fr) minmax(0, 1.65fr); gap: 22px; align-items: start; }
+    h2 { font-size: 16px; font-weight: 600; margin: 0 0 14px; }
+    .mock { border: 1px solid var(--borde); border-radius: 16px; overflow: hidden; box-shadow: 0 20px 80px #0006; }
+    .home { position: relative; min-height: 450px; padding: 36px 32px; background: radial-gradient(ellipse 85% 65% at 50% 40%, #38204c 0%, #1a102b 48%, var(--fondo) 100%); }
+    .brand { font-size: 15px; font-weight: 750; letter-spacing: -.03em; }
+    .brand::before { content: "✦"; color: var(--acento); margin-right: 8px; }
+    .home-main { max-width: 330px; margin: 58px auto 0; }
+    .home-main .kicker { color: var(--secundario); font-size: 12px; }
+    .home-main h3 { font-size: 32px; line-height: 1.1; letter-spacing: -.045em; margin: 10px 0 12px; }
+    .home-main p { font-size: 13px; color: var(--secundario); line-height: 1.5; }
+    .primary { border: 1px solid var(--acento); border-radius: 8px; color: white; background: var(--acento); font-weight: 650; padding: 10px 16px; box-shadow: 0 6px 24px #ff2d6533; }
+    .secondary { border: 1px solid var(--borde); border-radius: 8px; color: var(--texto); background: var(--panel-alto); padding: 9px 13px; }
+    .home-main .primary { margin: 22px 0 20px; }
+    .join { padding-top: 16px; border-top: 1px solid #ffffff20; display: flex; gap: 8px; }
+    .join input { min-width: 0; flex: 1; padding: 9px; border: 1px solid var(--borde); border-radius: 8px; background: var(--panel); color: var(--texto); font-size: 12px; }
+    .join input::placeholder { color: var(--secundario); }
+    .editor { min-height: 450px; background: var(--fondo); }
+    .toolbar { height: 55px; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 0 14px; background: #100e1b; border-bottom: 1px solid var(--borde); font-size: 12px; }
+    .toolbar .left, .toolbar .right { display: flex; align-items: center; gap: 8px; }
+    .toolbar .left span:nth-child(2) { color: var(--secundario); font-family: Consolas, monospace; }
+    .toolbar button { font-size: 11px; }
+    .status { color: #65d5ad; white-space: nowrap; }
+    .panels { display: grid; grid-template-columns: 155px minmax(0, 1fr) minmax(0, 1fr); min-height: 395px; }
+    .panels > div + div { border-left: 1px solid var(--borde); }
+    .panel-head { padding: 12px; background: var(--panel); border-bottom: 1px solid var(--borde); font-size: 12px; font-weight: 600; }
+    .file { margin: 10px 7px; padding: 8px; font-size: 12px; background: #ff2d651c; color: #ff9bb5; border-radius: 5px; }
+    .file.other { background: none; color: var(--secundario); }
+    .code { padding: 18px 10px; font: 12px/1.8 Consolas, monospace; white-space: pre; overflow: hidden; color: #e9dfef; }
+    .line { color: #706b83; user-select: none; }
+    .command { color: #ff8daa; }
+    .brace { color: #c2a1ff; }
+    .paper-wrap { padding: 22px 16px; background: #1a1726; min-height: 353px; }
+    .paper { max-width: 210px; min-height: 290px; margin: auto; padding: 35px 24px; background: #fff; color: #24212a; box-shadow: 0 8px 28px #0009; font: 10px/1.5 Georgia, serif; }
+    .paper strong { display: block; text-align: center; font-size: 16px; margin-bottom: 16px; }
+    .note { margin-top: 22px; font-size: 12px; color: var(--secundario); }
+    @media (max-width: 1000px) {
+      .examples { grid-template-columns: 1fr; }
+      .swatches { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    }
+    @media (max-width: 600px) {
+      .page { padding: 24px 16px 50px; }
+      .swatches { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .toolbar .left span:nth-child(2), .toolbar .status { display: none; }
+      .panels { grid-template-columns: 90px minmax(0, 1fr); }
+      .panels > div:last-child { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <div class="eyebrow">Propuesta visual · sin cambios en la aplicación</div>
+    <h1>Paleta para Texmates</h1>
+    <p class="intro">Basada en tu referencia: oscuridad, luz violeta ambiental y acento rosa. Sin esfera. Es una maqueta estática: los botones y el editor de abajo no están conectados a la app.</p>
+    <section class="swatches" aria-label="Colores propuestos">
+      <div class="swatch" style="--sample:#090a13"><div class="color"></div><small>Fondo</small><code>#090A13</code></div>
+      <div class="swatch" style="--sample:#151321"><div class="color"></div><small>Paneles</small><code>#151321</code></div>
+      <div class="swatch" style="--sample:#1d192c"><div class="color"></div><small>Panel elevado</small><code>#1D192C</code></div>
+      <div class="swatch" style="--sample:#f6f4fa"><div class="color"></div><small>Texto</small><code>#F6F4FA</code></div>
+      <div class="swatch" style="--sample:#a5a1b5"><div class="color"></div><small>Secundario</small><code>#A5A1B5</code></div>
+      <div class="swatch" style="--sample:#ff2d65"><div class="color"></div><small>Acento</small><code>#FF2D65</code></div>
+      <div class="swatch" style="--sample:#30293f"><div class="color"></div><small>Bordes</small><code>#30293F</code></div>
+    </section>
+    <div class="examples">
+      <section>
+        <h2>Inicio — ambiente violeta, sin esfera</h2>
+        <div class="mock home">
+          <div class="brand">texmates</div>
+          <div class="home-main">
+            <div class="kicker">ESCRIBÍ EN COMPAÑÍA</div>
+            <h3>Una idea, muchas manos.</h3>
+            <p>Documentos LaTeX para crear y editar con tus compañeros en tiempo real.</p>
+            <button class="primary">Crear documento →</button>
+            <div class="join"><input aria-label="ID del documento" placeholder="ID del documento"><button class="secondary">Unirse</button></div>
+          </div>
+        </div>
+      </section>
+      <section>
+        <h2>Editor — el color acompaña, el contenido manda</h2>
+        <div class="mock editor">
+          <div class="toolbar">
+            <div class="left"><button class="secondary">◂ Archivos</button><span>Documento: ejemplo</span></div>
+            <div class="right"><button class="primary">Compilar PDF</button><button class="secondary">Ocultar Preview</button><span class="status">● Conectado</span></div>
+          </div>
+          <div class="panels">
+            <div><div class="panel-head">Archivos ＋</div><div class="file">▤ main.tex</div><div class="file other">▤ referencias.bib</div></div>
+            <div><div class="panel-head">Editor LaTeX: main.tex</div><div class="code"><span class="line">1  </span><span class="command">\documentclass</span><span class="brace">{article}</span>
+<span class="line">2  </span><span class="command">\begin</span><span class="brace">{document}</span>
+<span class="line">3  </span>
+<span class="line">4  </span>  Hola, mundo.
+<span class="line">5  </span>
+<span class="line">6  </span><span class="command">\end</span><span class="brace">{document}</span></div></div>
+            <div><div class="panel-head">Vista previa PDF</div><div class="paper-wrap"><div class="paper"><strong>Hola, mundo.</strong>Una vista previa del documento, con el papel blanco como en un PDF real.</div></div></div>
+          </div>
+        </div>
+      </section>
+    </div>
+    <p class="note">Las fuentes de esta maqueta son las del sistema para no descargar nada; la elección definitiva de tipografía todavía se puede ajustar.</p>
+  </main>
+</body>
+</html>
