@@ -822,8 +822,9 @@ async function compileLatex() {
   }
 
   try {
-    const result = await compileProject(filesForCompile, activeFile.value)
-    isLoadingCompiler.value = false
+    const result = await compileProject(filesForCompile, activeFile.value, () => {
+      isLoadingCompiler.value = false
+    })
 
     if (result.success && result.pdf) {
       // Limpiar URL anterior si existe

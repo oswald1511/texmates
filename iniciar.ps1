@@ -14,7 +14,9 @@ if (-not (Test-Path (Join-Path $root 'servidor/node_modules')) -or
     throw 'Faltan dependencias. Ejecuta npm install en servidor/ y cliente/ antes de iniciar.'
 }
 if (-not (Test-Path (Join-Path $root 'cliente/public/core/busytex/busytex_worker.js')) -or
-    -not (Test-Path (Join-Path $root 'cliente/public/core/busytex/texlive-basic.data'))) {
+    -not (Test-Path (Join-Path $root 'cliente/public/core/busytex/texlive-basic.data')) -or
+    -not (Test-Path (Join-Path $root 'cliente/public/core/busytex/texlive-recommended.data')) -or
+    -not (Test-Path (Join-Path $root 'cliente/public/core/busytex/lang/spanish.ldf'))) {
     throw 'Faltan recursos de BusyTeX. Ejecuta npm run preparar:busytex --prefix cliente.'
 }
 

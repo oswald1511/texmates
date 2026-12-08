@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vue-tsc -b && vite build",
     "preview": "vite preview",
-    "preparar:busytex": "texlyre-busytex download-assets"
+    "preparar:busytex": "texlyre-busytex download-assets && node scripts/preparar-espanol.mjs"
   },
   "dependencies": {
     "@automerge/automerge": "^3.5.0",

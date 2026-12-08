@@ -12,6 +12,10 @@ async function getCompiler(): Promise<Compiler> {
       const runner = new BusyTexRunner({
         busytexBasePath: '/core/busytex',
         preloadDataPackages: ['/core/busytex/texlive-basic.js'],
+        catalogDataPackages: [
+          '/core/busytex/texlive-basic.js',
+          '/core/busytex/texlive-recommended.js',
+        ],
       })
       try {
         await runner.initialize(true)
@@ -34,14 +38,34 @@ async function getCompiler(): Promise<Compiler> {
 export async function compileProject(
   files: Record<string, string>,
   mainFile: string,
+  onCompilerReady?: () => void,
 ): Promise<CompileResult> {
   const compiler = await getCompiler()
+  onCompilerReady?.()
+  const additionalFiles = Object.entries(files)
+    .filter(([path]) => path !== mainFile)
+    .map(([path, content]) => ({ path, content }))
+
+  const spanishBabel = /\\usepackage\s*\[([^\]]*)\]\s*\{babel\}/g
+  if (
+    !files['spanish.ldf']
+    && [...(files[mainFile] ?? '').matchAll(spanishBabel)]
+      .some(([, options]) => options.split(',').some(option => option.trim() === 'spanish'))
+  ) {
+    const support = await Promise.all(['spanish.ldf', 'romanidx.sty'].map(async file => {
+      const response = await fetch(`/core/busytex/lang/${file}`)
+      if (!response.ok) {
+        throw new Error('Falta el soporte de español. Ejecutá npm run preparar:busytex --prefix cliente.')
+      }
+      return { path: file, content: await response.text() }
+    }))
+    additionalFiles.push(...support.filter(({ path }) => !files[path]))
+  }
+
   return compiler.compile({
     input: files[mainFile] ?? '',
     mainTexPath: mainFile,
-    additionalFiles: Object.entries(files)
-      .filter(([path]) => path !== mainFile)
-      .map(([path, content]) => ({ path, content })),
+    additionalFiles,
     bibtex: /\\bibliography\s*\{/.test(files[mainFile] ?? '')
       && Object.keys(files).some(path => path.endsWith('.bib')),
     rerun: true,
