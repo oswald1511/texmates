@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc -b && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "preparar:busytex": "texlyre-busytex download-assets"
   },
   "dependencies": {
     "@automerge/automerge": "^3.5.0",
@@ -25,6 +26,7 @@
     "@codemirror/view": "^6.44.2",
     "codemirror": "^6.0.2",
     "codemirror-lang-latex": "^0.6.2",
+    "texlyre-busytex": "^1.4.1",
     "vue": "^3.5.46",
     "vue-router": "^4.6.5"
   },

@@ -5,7 +5,6 @@ import { WebSocketServer } from 'ws'
 import { createServer, IncomingMessage, ServerResponse } from 'http'
 import { dirname, join } from 'path'
 import { fileURLToPath } from 'url'
-import { compileLatex } from './compile.js'
 import { setupPresence } from './presence.js'
 
 // Obtener el directorio del archivo actual
@@ -21,57 +20,8 @@ const storageAdapter = new NodeFSStorageAdapter(dataDir)
 // Puerto en el que escuchará el servidor
 const PORT = parseInt(process.env.PORT || '3001', 10)
 
-// Servidor HTTP que maneja tanto WebSocket como REST API
-const httpServer = createServer(async (req: IncomingMessage, res: ServerResponse) => {
-  // CORS headers
-  res.setHeader('Access-Control-Allow-Origin', '*')
-  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS')
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
-
-  if (req.method === 'OPTIONS') {
-    res.writeHead(204)
-    res.end()
-    return
-  }
-
-  // Endpoint de compilación LaTeX
-  if (req.url === '/api/compile' && req.method === 'POST') {
-    let body = ''
-    for await (const chunk of req) {
-      body += chunk
-    }
-
-    try {
-      const { files, mainFile } = JSON.parse(body)
-      if (!files || typeof files !== 'object') {
-        res.writeHead(400, { 'Content-Type': 'application/json' })
-        res.end(JSON.stringify({ success: false, error: 'Campo "files" requerido (object)' }))
-        return
-      }
-      if (!mainFile || typeof mainFile !== 'string') {
-        res.writeHead(400, { 'Content-Type': 'application/json' })
-        res.end(JSON.stringify({ success: false, error: 'Campo "mainFile" requerido (string)' }))
-        return
-      }
-      if (!files[mainFile]) {
-        res.writeHead(400, { 'Content-Type': 'application/json' })
-        res.end(JSON.stringify({ success: false, error: `Archivo principal "${mainFile}" no encontrado en files` }))
-        return
-      }
-
-      console.log('Compilando proyecto LaTeX...', Object.keys(files).join(', '))
-      const result = await compileLatex({ files, mainFile })
-
-      res.writeHead(result.success ? 200 : 500, { 'Content-Type': 'application/json' })
-      res.end(JSON.stringify(result))
-    } catch (error) {
-      console.error('Error en /api/compile:', error)
-      res.writeHead(500, { 'Content-Type': 'application/json' })
-      res.end(JSON.stringify({ success: false, error: 'Error interno del servidor' }))
-    }
-    return
-  }
-
+// Servidor HTTP para el estado y la conexión WebSocket colaborativa.
+const httpServer = createServer((req: IncomingMessage, res: ServerResponse) => {
   // Health check
   if (req.url === '/health' && req.method === 'GET') {
     res.writeHead(200, { 'Content-Type': 'application/json' })
@@ -133,7 +83,6 @@ wsServer.on('error', (err) => {
 httpServer.listen(PORT, () => {
   console.log(`Servidor HTTP + WebSocket escuchando en el puerto ${PORT}`)
   console.log(`  WebSocket: ws://localhost:${PORT}`)
-  console.log(`  REST API:  http://localhost:${PORT}/api/compile`)
 })
 
 // Exportar para testing

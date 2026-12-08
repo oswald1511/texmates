@@ -14,6 +14,7 @@ import {
 } from '@automerge/automerge-repo'
 import { BrowserWebSocketClientAdapter } from '@automerge/automerge-repo-network-websocket'
 import { automergeSyncPlugin, type DocHandle as CodeMirrorDocHandle } from '@automerge/automerge-codemirror'
+import { compileProject } from '../lib/browserLatex'
 
 // Tipo para cursor remoto
 type RemoteCursor = {
@@ -190,6 +191,7 @@ const displayedEditorPanelRatio = computed(() => {
 // Lista reactiva de nombres de archivos
 const fileNames = computed(() => Object.keys(projectFiles.value))
 const isCompiling = ref(false)
+const isLoadingCompiler = ref(false)
 const compileError = ref<string | null>(null)
 const compileLog = ref<string | null>(null)
 const showFullLog = ref(false)
@@ -804,11 +806,12 @@ function createEditorView(fileName: string) {
   newView.contentDOM.focus()
 }
 
-// Compilar LaTeX llamando al servidor
+// Compilar LaTeX en el navegador de quien pulsa el botón.
 async function compileLatex() {
-  if (!view.value) return
+  if (!view.value || isCompiling.value) return
   
   isCompiling.value = true
+  isLoadingCompiler.value = true
   compileError.value = null
   compileLog.value = null
   showFullLog.value = false
@@ -819,45 +822,28 @@ async function compileLatex() {
   }
 
   try {
-    const protocol = window.location.protocol === 'https:' ? 'https:' : 'http:'
-    const apiUrl = `${protocol}//${window.location.hostname}:3001/api/compile`
-    
-    const response = await fetch(apiUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ 
-        files: filesForCompile,
-        mainFile: activeFile.value 
-      })
-    })
+    const result = await compileProject(filesForCompile, activeFile.value)
+    isLoadingCompiler.value = false
 
-    const result = await response.json()
-
-    if (result.success && result.pdfBase64) {
+    if (result.success && result.pdf) {
       // Limpiar URL anterior si existe
       if (pdfBlobUrl) {
         URL.revokeObjectURL(pdfBlobUrl)
       }
-      // Convertir base64 a blob URL
-      const binaryString = atob(result.pdfBase64)
-      const bytes = new Uint8Array(binaryString.length)
-      for (let i = 0; i < binaryString.length; i++) {
-        bytes[i] = binaryString.charCodeAt(i)
-      }
-      const blob = new Blob([bytes], { type: 'application/pdf' })
+      const blob = new Blob([new Uint8Array(result.pdf)], { type: 'application/pdf' })
       pdfBlobUrl = URL.createObjectURL(blob)
       pdfPreviewUrl.value = `${pdfBlobUrl}#zoom=page-width`
       pdfPreviewKey.value++
       compileError.value = null
     } else {
-      compileError.value = result.error || 'Error desconocido en la compilación'
+      compileError.value = result.log.match(/^! .+/m)?.[0] || 'Error de compilación LaTeX'
       compileLog.value = result.log || ''
-      console.error('Compile error:', result.log)
     }
   } catch (error) {
-    compileError.value = error instanceof Error ? error.message : 'Error de conexión con el servidor'
+    compileError.value = error instanceof Error ? error.message : 'No se pudo iniciar BusyTeX'
     console.error('Error compilando:', error)
   } finally {
+    isLoadingCompiler.value = false
     isCompiling.value = false
   }
 }
@@ -1057,7 +1043,7 @@ onMounted(() => {
           :disabled="isCompiling"
         >
           <span v-if="isCompiling" class="spinner"></span>
-          {{ isCompiling ? 'Compilando...' : 'Compilar PDF' }}
+          {{ isLoadingCompiler ? 'Cargando motor...' : isCompiling ? 'Compilando...' : 'Compilar PDF' }}
         </button>
         <button class="btn btn-secondary" @click="togglePreview">
           {{ showPreview ? 'Ocultar Preview' : 'Mostrar Preview' }}
