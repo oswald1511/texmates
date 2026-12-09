@@ -6,6 +6,7 @@ import { createServer, IncomingMessage, ServerResponse } from 'http'
 import { dirname, join } from 'path'
 import { fileURLToPath } from 'url'
 import { setupPresence } from './presence.js'
+import { createTestAccess } from './testAccess.js'
 
 // Obtener el directorio del archivo actual
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -24,9 +25,17 @@ const storageAdapter = new NodeFSStorageAdapter(dataDir)
 const PORT = isLocalTest ? 3002 : parseInt(process.env.PORT || '3001', 10)
 const testHost = '127.0.0.1'
 const testOrigin = `http://${testHost}:4174`
+const testAccess = isLocalTest
+  ? createTestAccess(testOrigin, join(dataDir, '..', 'invitacion-prueba.txt'))
+  : null
 
 // Servidor HTTP para el estado y la conexión WebSocket colaborativa.
 const httpServer = createServer((req: IncomingMessage, res: ServerResponse) => {
+  if (testAccess && req.url === '/acceso-prueba') {
+    testAccess.handleRequest(req, res)
+    return
+  }
+
   // Health check
   if (req.url === '/health' && req.method === 'GET') {
     res.writeHead(200, { 'Content-Type': 'application/json' })
@@ -49,7 +58,7 @@ const wss = new NodeWSServerAdapter(wsServer)
 setupPresence(presenceServer)
 
 httpServer.on('upgrade', (request, socket, head) => {
-  if (isLocalTest && request.headers.origin !== testOrigin) {
+  if (testAccess && !testAccess.allowsUpgrade(request)) {
     socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
     return
   }
@@ -93,6 +102,14 @@ wsServer.on('error', (err) => {
 })
 
 httpServer.listen(PORT, isLocalTest ? testHost : undefined, () => {
+  if (testAccess) {
+    const expiration = testAccess.start(() => {
+      for (const server of [wsServer, presenceServer]) {
+        for (const client of server.clients) client.close(1008, 'Invitación vencida')
+      }
+    })
+    httpServer.once('close', () => clearTimeout(expiration))
+  }
   console.log(`Servidor HTTP + WebSocket escuchando en el puerto ${PORT}`)
   console.log(`  WebSocket: ws://${isLocalTest ? testHost : 'localhost'}:${PORT}`)
 })

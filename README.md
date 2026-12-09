@@ -30,6 +30,11 @@ y guarda sus documentos en `servidor/datos/prueba/` (ignorado por Git).
 El cliente y el servidor escuchan solo en esta PC. Este modo es para
 pruebas locales y no configura acceso desde internet.
 
+En la pantalla de acceso, pegá el código de `servidor/datos/invitacion-prueba.txt`.
+El archivo es local y queda fuera de Git. La invitación vence dos horas después
+del arranque; reiniciar la instancia genera otra e invalida la anterior.
+Es una invitación a toda la instancia de prueba, no a un documento específico.
+
 ### Compilación
 
 La compilación se hace en el navegador con pdfLaTeX (BusyTeX), solo al pulsar
