@@ -3,12 +3,13 @@ import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { Repo } from '@automerge/automerge-repo'
 import { BrowserWebSocketClientAdapter } from '@automerge/automerge-repo-network-websocket'
-import { webSocketUrl } from '../lib/webSocketUrl'
+import { usesProjectLinks, webSocketUrl } from '../lib/webSocketUrl'
 
 const router = useRouter()
 const docId = ref('')
 const showUrl = ref('')
 const creating = ref(false)
+const projectError = ref('')
 
 // Tipo para el proyecto multi-archivo
 type ProjectData = {
@@ -18,8 +19,26 @@ type ProjectData = {
 // Crear nuevo documento en el servidor
 async function crearNuevoDocumento() {
   creating.value = true
+  projectError.value = ''
   
   try {
+    if (usesProjectLinks) {
+      const result = await fetch('/proyectos', { method: 'POST' })
+      if (result.status === 429) {
+        projectError.value = 'Se crearon varios documentos hace un momento. Probá de nuevo en un minuto.'
+        return
+      }
+      if (result.status === 507) {
+        projectError.value = 'Se alcanzó el límite de documentos o de almacenamiento.'
+        return
+      }
+      if (!result.ok) throw new Error('No se pudo crear el documento')
+      const { edit } = await result.json()
+      const link = new URL(edit, window.location.origin)
+      void navigator.clipboard?.writeText(link.href).catch(() => {})
+      await router.push(`${link.pathname}${link.hash}`)
+      return
+    }
     // Crear repo para crear el documento
     const wsUrl = webSocketUrl()
     
@@ -91,7 +110,7 @@ async function crearNuevoDocumento() {
     // El repo se limpiará cuando la página se descargue
   } catch (error) {
     console.error('Error al crear documento:', error)
-    alert('Error al crear el documento. Verifica que el servidor esté corriendo.')
+    projectError.value = 'No se pudo crear el documento. Volvé a intentar.'
   } finally {
     creating.value = false
   }
@@ -99,8 +118,23 @@ async function crearNuevoDocumento() {
 
 // Navegar al editor
 function irAlEditor() {
+  projectError.value = ''
   if (docId.value.trim()) {
     const url = docId.value.trim()
+    if (usesProjectLinks) {
+      try {
+        const link = new URL(url, window.location.origin)
+        if (link.origin === window.location.origin && /^\/doc\/[1-9A-HJ-NP-Za-km-z]+$/.test(link.pathname)
+          && /^#[A-Za-z0-9_-]{43}$/.test(link.hash)) {
+          void router.push(`${link.pathname}${link.hash}`)
+          return
+        }
+      } catch {
+        // Mostrar el mismo mensaje para cualquier enlace inválido.
+      }
+      projectError.value = 'Pegá el enlace completo del documento que te compartieron.'
+      return
+    }
     // Si es una URL completa (empieza con automerge:), extraer solo el ID
     const id = url.startsWith('automerge:') ? url.split(':')[1] : url
     router.push(`/doc/${id}`)
@@ -126,6 +160,7 @@ function copiarId() {
         <button class="create-button" @click="crearNuevoDocumento" :disabled="creating">
           {{ creating ? 'Creando...' : 'Crear documento' }}
         </button>
+        <p v-if="projectError" role="alert">{{ projectError }}</p>
 
         <div v-if="showUrl" class="url-display">
           <p>URL del documento:</p>
@@ -140,8 +175,8 @@ function copiarId() {
           <input
             v-model="docId"
             type="text"
-            aria-label="ID del documento"
-            placeholder="ID del documento"
+            :aria-label="usesProjectLinks ? 'Enlace del documento' : 'ID del documento'"
+            :placeholder="usesProjectLinks ? 'Enlace del documento' : 'ID del documento'"
             @keyup.enter="irAlEditor"
           />
           <button class="join-button" @click="irAlEditor">Unirse</button>

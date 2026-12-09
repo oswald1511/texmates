@@ -49,6 +49,18 @@ seguido del origen HTTPS exacto, sin ruta ni parámetros. El servidor sigue
 escuchando solo en `127.0.0.1` en el puerto elegido; el túnel que termina
 HTTPS se configura por separado. El script no lo activa.
 
+### Prueba con enlaces por documento
+
+Para probar el inicio sin invitación general, ejecutá
+`.\iniciar.ps1 -Prueba -Enlaces -PuertoPrueba 4178` y abrí <http://127.0.0.1:4178>.
+El inicio permite crear documentos y pegar un enlace. Desde el editor,
+**Compartir** copia un enlace de edición o de solo lectura. La parte del
+enlace que va después de `#` es el permiso para ese documento.
+
+Este modo tiene datos separados. Admite hasta 30 proyectos, 4 nuevas
+creaciones por minuto, 16 WebSockets y 50 MiB de documentos. Los proyectos
+de los otros modos no se publican ni se migran automáticamente.
+
 ### Compilación
 
 La compilación se hace en el navegador con pdfLaTeX (BusyTeX), solo al pulsar

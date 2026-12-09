@@ -9,17 +9,21 @@ import { setupPresence } from './presence.js'
 import { createTestAccess } from './testAccess.js'
 import { createTestFrontend } from './testFrontend.js'
 import { TestStorage } from './testStorage.js'
+import { createProjectLinks, projectPath } from './projectLinks.js'
+import { ProjectWebSocket } from './projectWebSocket.js'
 
 // Obtener el directorio del archivo actual
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
 const isTest = process.env.TEXMATES_LOCAL_TEST === '1'
+const useProjectLinks = isTest && process.env.TEXMATES_PROJECT_LINKS === '1'
 const defaultTestPort = 4174
 const PORT = Number(process.env.PORT || (isTest ? defaultTestPort : 3001))
 if (isTest && (!Number.isInteger(PORT) || PORT < 1024 || PORT > 65535)) {
   throw new Error('El puerto de prueba debe estar entre 1024 y 65535')
 }
-const testName = PORT === defaultTestPort ? 'prueba' : `prueba-${PORT}`
+const testPrefix = useProjectLinks ? 'prueba-enlaces' : 'prueba'
+const testName = PORT === defaultTestPort ? testPrefix : `${testPrefix}-${PORT}`
 const dataDir = isTest
   ? join(__dirname, '..', 'datos', testName)
   : join(__dirname, '..', 'automerge-repo-data')
@@ -42,7 +46,8 @@ const wsServer = new WebSocketServer({
   ...(isTest ? { maxPayload: 4 * 1024 * 1024 } : {}),
 })
 const presenceServer = new WebSocketServer({ noServer: true, maxPayload: 4096 })
-const wss = new NodeWSServerAdapter(wsServer)
+const scopedAdapter = useProjectLinks ? new ProjectWebSocket(wsServer) : null
+const wss = scopedAdapter ?? new NodeWSServerAdapter(wsServer)
 setupPresence(presenceServer)
 
 function closeTestConnections(code: number, reason: string) {
@@ -55,6 +60,11 @@ const limitedStorage = isTest
   ? await TestStorage.open(dataDir, storageLimit, () => closeTestConnections(1013, 'Almacenamiento de prueba pausado'))
   : null
 const storageAdapter = limitedStorage ?? new NodeFSStorageAdapter(dataDir)
+const repo = new Repo({
+  storage: storageAdapter,
+  network: [wss],
+  ...(useProjectLinks ? { sharePolicy: async () => false } : {}),
+})
 
 function storageStatus() {
   if (limitedStorage?.failure === 'quota') return 507
@@ -63,15 +73,20 @@ function storageStatus() {
 }
 
 const testOrigin = publicOrigin ? new URL(publicOrigin).origin : `http://${testHost}:${PORT}`
-const testAccess = isTest
+const testAccess = isTest && !useProjectLinks
   ? createTestAccess(testOrigin, join(dataDir, '..', `invitacion-${testName}.txt`), storageStatus)
   : null
-const testFrontend = testAccess
-  ? await createTestFrontend(join(__dirname, '..', '..', 'cliente', `dist-${testName}`), testAccess.hasSession)
+const projectLinks = useProjectLinks
+  ? await createProjectLinks(repo, testOrigin, join(dataDir, '..', `${testName}-proyectos.json`), storageStatus)
+  : null
+const hasAssets = projectLinks?.hasAssets ?? testAccess?.hasSession
+const testFrontend = hasAssets
+  ? await createTestFrontend(join(__dirname, '..', '..', 'cliente', `dist-${testName}`), hasAssets)
   : null
 
 // Servidor HTTP para el estado y la conexión WebSocket colaborativa.
 async function handleHttp(req: IncomingMessage, res: ServerResponse) {
+  if (await projectLinks?.handleRequest(req, res)) return
   if (testAccess && req.url === '/acceso-prueba') {
     testAccess.handleRequest(req, res)
     return
@@ -99,16 +114,18 @@ const httpServer = createServer((request, response) => {
 })
 
 httpServer.on('upgrade', (request, socket, head) => {
-  if (testAccess && !testAccess.allowsUpgrade(request)) {
+  const path = (request.url ?? '/').split('?', 1)[0]
+  const route = projectLinks ? projectPath(path) : null
+  const grant = route && route.action !== 'acceso' && projectLinks?.authorize(request, route.id)
+  if ((testAccess && !testAccess.allowsUpgrade(request)) || (projectLinks && !grant)) {
     socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
     return
   }
-  if (testAccess && (limitedStorage?.failure || wsServer.clients.size + presenceServer.clients.size >= connectionLimit)) {
+  if (isTest && (limitedStorage?.failure || wsServer.clients.size + presenceServer.clients.size >= connectionLimit)) {
     socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
     return
   }
-  const path = (request.url ?? '/').split('?', 1)[0]
-  if (path === '/presence' && !testAccess) {
+  if (path === '/presence' && !isTest) {
     const origin = request.headers.origin
     try {
       if (!origin || new URL(origin).hostname !== new URL(`http://${request.headers.host}`).hostname) {
@@ -120,23 +137,19 @@ httpServer.on('upgrade', (request, socket, head) => {
       return
     }
   }
-  if (path === '/presence') {
+  if (route?.action === 'presence' && grant) request.url = `/presence?doc=${grant.id}`
+  if (path === '/presence' || route?.action === 'presence') {
     presenceServer.handleUpgrade(request, socket, head, ws => {
       presenceServer.emit('connection', ws, request)
     })
-  } else if (path === (testAccess ? '/sync' : '/')) {
+  } else if (path === (testAccess ? '/sync' : '/') || route?.action === 'sync') {
     wsServer.handleUpgrade(request, socket, head, ws => {
+      if (grant) scopedAdapter?.authorize(ws, grant)
       wsServer.emit('connection', ws, request)
     })
   } else {
     socket.destroy()
   }
-})
-
-// Crear el repositorio de Automerge con el adaptador de red
-const repo = new Repo({
-  storage: storageAdapter,
-  network: [wss],
 })
 
 // Log básico de conexión
@@ -154,7 +167,8 @@ httpServer.listen(PORT, isTest ? testHost : undefined, () => {
     httpServer.once('close', () => clearTimeout(expiration))
   }
   console.log(`Servidor HTTP + WebSocket escuchando en el puerto ${PORT}`)
-  console.log(`  WebSocket: ${isTest ? testOrigin.replace(/^http/, 'ws') + '/sync' : `ws://localhost:${PORT}`}`)
+  const syncPath = useProjectLinks ? '/proyectos/<id>/sync' : '/sync'
+  console.log(`  WebSocket: ${isTest ? testOrigin.replace(/^http/, 'ws') + syncPath : `ws://localhost:${PORT}`}`)
 })
 
 // Exportar para testing

@@ -2,6 +2,7 @@
 # Inicia servidor y cliente sin tocar documentos guardados ni procesos ajenos.
 param(
     [switch]$Prueba,
+    [switch]$Enlaces,
     [string]$OrigenPrueba,
     [ValidateRange(1024, 65535)][int]$PuertoPrueba = 4174
 )
@@ -11,8 +12,8 @@ $root = $PSScriptRoot
 $backendPort = 3001
 $frontendUrl = 'http://localhost:4173'
 $frontendPort = 4173
-if (-not $Prueba -and ($OrigenPrueba -or $PSBoundParameters.ContainsKey('PuertoPrueba'))) {
-    throw '-OrigenPrueba y -PuertoPrueba requieren -Prueba.'
+if (-not $Prueba -and ($Enlaces -or $OrigenPrueba -or $PSBoundParameters.ContainsKey('PuertoPrueba'))) {
+    throw '-Enlaces, -OrigenPrueba y -PuertoPrueba requieren -Prueba.'
 }
 
 $ports = if ($Prueba) { $PuertoPrueba } else { $backendPort, $frontendPort }
@@ -36,18 +37,21 @@ if (-not (Test-Path (Join-Path $root 'cliente/public/core/busytex/busytex_worker
 $npm = (Get-Command npm.cmd -ErrorAction Stop).Source
 $previousMode = $env:TEXMATES_LOCAL_TEST
 if ($Prueba) {
-    $buildDir = if ($PuertoPrueba -eq 4174) { 'dist-prueba' } else { "dist-prueba-$PuertoPrueba" }
+    $mode = if ($Enlaces) { 'prueba-enlaces' } else { 'prueba' }
+    $buildDir = if ($PuertoPrueba -eq 4174) { "dist-$mode" } else { "dist-$mode-$PuertoPrueba" }
     Write-Host "Generando cliente de prueba en cliente/$buildDir (incluye recursos locales de BusyTeX)."
-    & $npm run build --prefix (Join-Path $root 'cliente') -- --mode prueba --outDir $buildDir
+    & $npm run build --prefix (Join-Path $root 'cliente') -- --mode $mode --outDir $buildDir
     if ($LASTEXITCODE -ne 0) {
         throw "No se pudo compilar el cliente de prueba (codigo $LASTEXITCODE)."
     }
 
     $previousOrigin = $env:TEXMATES_TEST_ORIGIN
+    $previousLinks = $env:TEXMATES_PROJECT_LINKS
     $previousPort = $env:PORT
     try {
         $env:TEXMATES_LOCAL_TEST = '1'
         $env:TEXMATES_TEST_ORIGIN = $OrigenPrueba
+        $env:TEXMATES_PROJECT_LINKS = if ($Enlaces) { '1' } else { '0' }
         $env:PORT = "$PuertoPrueba"
         $url = if ($OrigenPrueba) { $OrigenPrueba } else { "http://127.0.0.1:$PuertoPrueba" }
         Write-Host "Cliente de prueba: $url (servidor en 127.0.0.1:$PuertoPrueba)"
@@ -58,6 +62,7 @@ if ($Prueba) {
     } finally {
         $env:TEXMATES_LOCAL_TEST = $previousMode
         $env:TEXMATES_TEST_ORIGIN = $previousOrigin
+        $env:TEXMATES_PROJECT_LINKS = $previousLinks
         $env:PORT = $previousPort
     }
     return

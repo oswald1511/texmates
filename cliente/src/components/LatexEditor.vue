@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, computed } from 'vue'
+import { ref, onMounted, onUnmounted, computed, defineAsyncComponent } from 'vue'
 import { EditorView, basicSetup } from 'codemirror'
 import { oneDark } from '@codemirror/theme-one-dark'
 import { latex } from 'codemirror-lang-latex'
@@ -16,7 +16,9 @@ import {
 import { BrowserWebSocketClientAdapter } from '@automerge/automerge-repo-network-websocket'
 import { automergeSyncPlugin, type DocHandle as CodeMirrorDocHandle } from '@automerge/automerge-codemirror'
 import { compileProject } from '../lib/browserLatex'
-import { webSocketUrl } from '../lib/webSocketUrl'
+import { usesProjectLinks, webSocketUrl } from '../lib/webSocketUrl'
+
+const PdfPreview = defineAsyncComponent(() => import('./PdfPreview.vue'))
 
 // Tipo para cursor remoto
 type RemoteCursor = {
@@ -150,7 +152,6 @@ function getUserColor(userId: string): string {
 
 // Estado del componente
 const editor = ref<HTMLDivElement | null>(null)
-const preview = ref<HTMLIFrameElement | null>(null)
 const mainContent = ref<HTMLDivElement | null>(null)
 const view = ref<EditorView | null>(null)
 const docId = ref<string>('')
@@ -194,7 +195,13 @@ const displayedEditorPanelRatio = computed(() => {
 const fileNames = computed(() => Object.keys(projectFiles.value))
 const editorReady = ref(false)
 const editorLoadFailed = ref(false)
+const editorLoadMessage = ref('No se pudo abrir el documento.')
 const editorLoad = new AbortController()
+const readOnly = ref(false)
+const viewLink = ref('')
+const shareMessage = ref('')
+const projectStatus = ref('')
+let statusTimer: number | undefined
 const isCompiling = ref(false)
 const isLoadingCompiler = ref(false)
 const compilerDownload = ref<{ loaded: number; total: number } | null>(null)
@@ -211,7 +218,7 @@ const showFullLog = ref(false)
 const showPreview = ref(true) // toggle para mostrar/ocultar preview
 const mobilePanel = ref<'editor' | 'preview'>('editor')
 const pdfPreviewUrl = ref('')
-const pdfPreviewKey = ref(0)
+const pdfFilename = ref('documento.pdf')
 
 // Awareness / Presencia
 const currentUserId = ref(getUserId())
@@ -307,7 +314,7 @@ function beginPanelResize(event: PointerEvent, kind: PanelResizeKind) {
     startEditorWidth: mainContent.value.querySelector('.editor-panel')?.getBoundingClientRect().width ?? 0,
     mainWidth: mainContent.value.getBoundingClientRect().width,
   }
-  // Mantener los eventos aunque el puntero entre al iframe del PDF.
+  // Mantener los eventos aunque el puntero entre al visor del PDF.
   separator.setPointerCapture(event.pointerId)
   separator.addEventListener('lostpointercapture', endPanelResize)
   mainContent.value.classList.add('resizing-panels')
@@ -552,26 +559,16 @@ let presenceSocket: WebSocket | null = null
 let presenceRetry: number | null = null
 let presenceActive = false
 let pdfBlobUrl: string | null = null
-let previewResizeTimer: number | null = null
-let previewResizeObserver: ResizeObserver | null = null
 
 function updateViewportWidth() {
   viewportWidth.value = window.innerWidth
 }
 
-function schedulePdfPreviewFit() {
-  if (previewResizeTimer !== null) window.clearTimeout(previewResizeTimer)
-  previewResizeTimer = window.setTimeout(() => {
-    previewResizeTimer = null
-    if (preview.value && pdfBlobUrl) {
-      pdfPreviewKey.value++
-    }
-  }, 250)
-}
-
 function connectPresence() {
   if (!presenceActive || !docId.value) return
-  const socket = new WebSocket(webSocketUrl(`/presence?doc=${encodeURIComponent(docId.value)}`))
+  const id = encodeURIComponent(docId.value)
+  const path = usesProjectLinks ? `/proyectos/${id}/presence` : `/presence?doc=${id}`
+  const socket = new WebSocket(webSocketUrl(path))
   presenceSocket = socket
   socket.onopen = () => {
     socket.send(JSON.stringify({
@@ -674,6 +671,7 @@ function switchFile(fileName: string) {
 
 // Crear un nuevo archivo
 function createFile() {
+  if (readOnly.value) return
   const name = prompt('Nombre del nuevo archivo (ej: capitulo1.tex):')
   if (!name || !docHandle) return
 
@@ -695,6 +693,7 @@ function createFile() {
 
 // Eliminar un archivo
 function deleteFile(name: string) {
+  if (readOnly.value) return
   if (name === 'main.tex') {
     alert('No se puede eliminar el archivo principal (main.tex)')
     return
@@ -726,6 +725,8 @@ function createInitialState(text: string, extensions: any[] = []): EditorState {
     // El cierre automático de entornos agrega \end{...} al editar \begin{...}.
     // Desactivarlo evita insertar texto que el usuario no pidió.
     latex({ autoCloseTags: false }),
+    EditorState.readOnly.of(readOnly.value),
+    EditorView.editable.of(!readOnly.value),
     keymap.of([indentWithTab]),
     lineNumbers() // Añadir números de línea
   ]
@@ -832,9 +833,10 @@ async function compileLatex() {
     ...projectFiles.value,
     [activeFile.value]: view.value.state.doc.toString(),
   }
+  const sourceName = activeFile.value
 
   try {
-    const result = await compileProject(filesForCompile, activeFile.value, {
+    const result = await compileProject(filesForCompile, sourceName, {
       signal: editorLoad.signal,
       onDownload: (progress) => { compilerDownload.value = progress },
       onCompilerReady: () => {
@@ -851,8 +853,8 @@ async function compileLatex() {
       }
       const blob = new Blob([new Uint8Array(result.pdf)], { type: 'application/pdf' })
       pdfBlobUrl = URL.createObjectURL(blob)
-      pdfPreviewUrl.value = `${pdfBlobUrl}#zoom=page-width`
-      pdfPreviewKey.value++
+      pdfFilename.value = `${sourceName.split('/').pop()?.replace(/\.tex$/i, '') || 'documento'}.pdf`
+      pdfPreviewUrl.value = pdfBlobUrl
       compileError.value = null
     } else {
       compileError.value = result.log.match(/^! .+/m)?.[0] || 'Error de compilación LaTeX'
@@ -915,6 +917,46 @@ function waitForSyncPeer(adapter: BrowserWebSocketClientAdapter, signal: AbortSi
   })
 }
 
+async function authorizeProject(id: string, signal: AbortSignal) {
+  const token = window.location.hash.slice(1)
+  if (!/^[A-Za-z0-9_-]{43}$/.test(token)) throw new Error('Abrí el enlace completo que te compartieron.')
+  const response = await fetch(`/proyectos/${id}/acceso`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    signal,
+  })
+  if (response.status === 507) throw new Error('El almacenamiento está lleno. El documento guardado se conserva.')
+  if (response.status === 429) throw new Error('Hubo demasiados intentos. Volvé a probar en un minuto.')
+  if (!response.ok) throw new Error('El enlace no es válido o el documento ya no está disponible.')
+  const access = await response.json()
+  readOnly.value = access.role === 'view'
+  viewLink.value = access.view ?? ''
+}
+
+async function checkProjectStatus() {
+  if (editorLoad.signal.aborted) return
+  try {
+    const response = await fetch(`/proyectos/${docId.value}/acceso`, { signal: editorLoad.signal })
+    if (response.status === 507 || response.status === 503) {
+      projectStatus.value = 'El almacenamiento no está disponible. Los cambios nuevos no se guardan ni se sincronizan.'
+      return
+    }
+  } catch {
+    // Una desconexión transitoria no cierra el editor.
+  }
+  if (!editorLoad.signal.aborted) statusTimer = window.setTimeout(checkProjectStatus, 5_000)
+}
+
+async function copyProjectLink(onlyView: boolean) {
+  const url = onlyView ? new URL(viewLink.value, window.location.origin).href : window.location.href
+  try {
+    await navigator.clipboard.writeText(url)
+    shareMessage.value = 'Enlace copiado'
+  } catch {
+    window.prompt('Enlace del documento', url)
+  }
+}
+
 async function initEditor() {
   const id = getDocIdFromUrl()
   const documentUrl = `automerge:${id ?? ''}`
@@ -925,12 +967,21 @@ async function initEditor() {
   
   docId.value = id
   loadPanelLayout(id)
-  const networkAdapter = new BrowserWebSocketClientAdapter(webSocketUrl())
   const signal = editorLoad.signal
   const deadline = window.setTimeout(() => {
     editorLoad.abort(new Error('El servidor tardó demasiado en responder'))
   }, 20_000)
   try {
+    if (usesProjectLinks) {
+      try {
+        await authorizeProject(id, signal)
+      } catch (error) {
+        if (!signal.aborted && error instanceof Error) editorLoadMessage.value = error.message
+        throw error
+      }
+    }
+    const path = usesProjectLinks ? `/proyectos/${id}/sync` : ''
+    const networkAdapter = new BrowserWebSocketClientAdapter(webSocketUrl(path))
     repo = new Repo({ network: [networkAdapter] })
     await waitForSyncPeer(networkAdapter, signal)
     docHandle = await repo.find<ProjectData>(documentUrl, { signal })
@@ -980,6 +1031,7 @@ async function initEditor() {
     connectPresence()
     updateLocalCursor(0, 0)
     refreshCursors()
+    if (usesProjectLinks) statusTimer = window.setTimeout(checkProjectStatus, 5_000)
   } catch (error) {
     if (signal.reason?.name === 'AbortError') return
     editorLoadFailed.value = true
@@ -998,12 +1050,9 @@ function reloadEditor() {
 // Limpiar al desmontar
 onUnmounted(() => {
   editorLoad.abort()
+  window.clearTimeout(statusTimer)
   stopPresence()
-  window.removeEventListener('resize', schedulePdfPreviewFit)
   window.removeEventListener('resize', updateViewportWidth)
-  if (previewResizeTimer !== null) window.clearTimeout(previewResizeTimer)
-  previewResizeObserver?.disconnect()
-  previewResizeObserver = null
   endPanelResize()
   const editorView = view.value
   view.value = null
@@ -1015,13 +1064,7 @@ onUnmounted(() => {
 })
 
 onMounted(() => {
-  window.addEventListener('resize', schedulePdfPreviewFit)
   window.addEventListener('resize', updateViewportWidth)
-  const previewContainer = mainContent.value?.querySelector('.preview-container')
-  if (previewContainer) {
-    previewResizeObserver = new ResizeObserver(schedulePdfPreviewFit)
-    previewResizeObserver.observe(previewContainer)
-  }
   initEditor()
 })
 </script>
@@ -1044,6 +1087,16 @@ onMounted(() => {
           </svg>
         </button>
         <span class="doc-id">Documento: {{ docId }}</span>
+        <details v-if="usesProjectLinks && editorReady" class="share-links">
+          <summary class="btn btn-small btn-secondary">Compartir</summary>
+          <div class="share-menu">
+            <button class="btn btn-small btn-secondary" type="button" @click="copyProjectLink(false)">
+              {{ readOnly ? 'Copiar enlace' : 'Copiar enlace de edición' }}
+            </button>
+            <button v-if="viewLink" class="btn btn-small btn-secondary" type="button" @click="copyProjectLink(true)">Copiar enlace solo lectura</button>
+            <p v-if="shareMessage" role="status">{{ shareMessage }}</p>
+          </div>
+        </details>
       </div>
       <div class="toolbar-center">
         <button 
@@ -1087,6 +1140,7 @@ onMounted(() => {
       </div>
     </div>
 
+    <p v-if="projectStatus" class="compiler-download" role="alert">{{ projectStatus }}</p>
     <p v-if="compilerDownload" class="compiler-download" role="status">
       {{ downloadLabel }}. La primera descarga puede tardar unos minutos.
     </p>
@@ -1135,7 +1189,7 @@ onMounted(() => {
       <!-- Files Sidebar -->
       <div v-if="!filesSidebarCollapsed" id="files-sidebar" class="panel files-sidebar">
         <div class="panel-header">
-          <button class="btn btn-small btn-secondary" @click="createFile" aria-label="Nuevo archivo" title="Nuevo archivo">+</button>
+          <button v-if="!readOnly" class="btn btn-small btn-secondary" @click="createFile" aria-label="Nuevo archivo" title="Nuevo archivo">+</button>
         </div>
         <div class="files-list">
           <div 
@@ -1150,7 +1204,7 @@ onMounted(() => {
             <span class="file-icon" style="user-select: text;">{{ getFileIcon(fileName) }}</span>
             <span class="file-name" style="user-select: text;">{{ fileName }}</span>
             <span v-if="fileName === 'main.tex'" class="file-main-badge">main</span>
-            <span v-if="fileName !== 'main.tex'" class="file-delete" @click.stop="deleteFile(fileName)" title="Eliminar">×</span>
+            <span v-if="!readOnly && fileName !== 'main.tex'" class="file-delete" @click.stop="deleteFile(fileName)" title="Eliminar">×</span>
           </div>
         </div>
       </div>
@@ -1172,10 +1226,10 @@ onMounted(() => {
       <!-- Editor Panel -->
       <div class="panel editor-panel">
         <div class="panel-header">
-          Editor LaTeX: {{ activeFile }}
+          Editor LaTeX: {{ activeFile }}{{ readOnly ? ' · Solo lectura' : '' }}
         </div>
         <div v-if="editorLoadFailed" class="editor-load-status" role="alert">
-          No se pudo abrir el documento.
+          {{ editorLoadMessage }}
           <button class="btn btn-small btn-secondary" type="button" @click="reloadEditor">
             Reintentar
           </button>
@@ -1204,14 +1258,8 @@ onMounted(() => {
           Vista Previa PDF
         </div>
         <div class="preview-container">
-          <iframe 
-            ref="preview" 
-            class="pdf-preview" 
-            :key="pdfPreviewKey"
-            :src="pdfPreviewUrl || 'about:blank'"
-            title="PDF Preview"
-          />
-          <div v-if="!pdfBlobUrl && !isCompiling" class="preview-placeholder">
+          <PdfPreview v-if="pdfPreviewUrl" :url="pdfPreviewUrl" :filename="pdfFilename" />
+          <div v-else-if="!isCompiling" class="preview-placeholder">
             <p>Presiona "Compilar PDF" para generar la vista previa</p>
           </div>
         </div>
@@ -1266,6 +1314,22 @@ onMounted(() => {
 
 .toolbar-left {
   min-width: 0;
+}
+
+.share-links { position: relative; flex: none; }
+.share-links summary { list-style: none; cursor: pointer; }
+.share-menu {
+  position: absolute;
+  z-index: 5;
+  right: 0;
+  top: calc(100% + 4px);
+  display: grid;
+  gap: 6px;
+  min-width: max-content;
+  padding: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
 }
 
 .files-toggle-icon {
@@ -1609,7 +1673,7 @@ onMounted(() => {
   background: #1a1726;
 }
 
-/* El iframe del PDF interrumpe el arrastre incluso con pointer capture.
+/* Evitar que el visor del PDF interrumpa el arrastre.
    La capa solo existe mientras se mueve un separador. */
 .main-content.resizing-panels .preview-container::after {
   content: '';
@@ -1617,14 +1681,6 @@ onMounted(() => {
   inset: 0;
   z-index: 1;
   cursor: col-resize;
-}
-
-.pdf-preview {
-  width: 100%;
-  height: 100%;
-  border: none;
-  background: white;
-  display: block;
 }
 
 .preview-placeholder {

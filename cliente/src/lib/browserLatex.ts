@@ -1,4 +1,5 @@
 import type { CompileResult } from 'texlyre-busytex'
+import { isTestClient } from './webSocketUrl'
 
 type Compiler = import('texlyre-busytex').PdfLatex
 type DownloadProgress = { loaded: number; total: number }
@@ -104,7 +105,7 @@ export async function compileProject(
     additionalFiles.push(...support.filter(({ path }) => !files[path]))
   }
 
-  if (import.meta.env.MODE === 'prueba') {
+  if (isTestClient) {
     const sources = [{ path: mainFile, contents: input }, ...additionalFiles.map(({ path, content }) => ({
       path, contents: content,
     }))]
