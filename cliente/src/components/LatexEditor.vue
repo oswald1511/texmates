@@ -9,7 +9,8 @@ import { EditorState } from '@codemirror/state'
 import { Decoration, WidgetType } from '@codemirror/view'
 import { lineNumbers } from '@codemirror/view'
 import { 
-  Repo, 
+  Repo,
+  isValidAutomergeUrl,
   type DocHandle as RepoDocHandle
 } from '@automerge/automerge-repo'
 import { BrowserWebSocketClientAdapter } from '@automerge/automerge-repo-network-websocket'
@@ -191,6 +192,9 @@ const displayedEditorPanelRatio = computed(() => {
 })
 // Lista reactiva de nombres de archivos
 const fileNames = computed(() => Object.keys(projectFiles.value))
+const editorReady = ref(false)
+const editorLoadFailed = ref(false)
+const editorLoad = new AbortController()
 const isCompiling = ref(false)
 const isLoadingCompiler = ref(false)
 const compileError = ref<string | null>(null)
@@ -874,69 +878,47 @@ function getFileIcon(fileName: string): string {
   return '📝'
 }
 
-// Inicializar el editor
+function waitForSyncPeer(adapter: BrowserWebSocketClientAdapter, signal: AbortSignal): Promise<void> {
+  signal.throwIfAborted()
+  return new Promise((resolve, reject) => {
+    const cleanup = () => {
+      adapter.off('peer-candidate', onPeer)
+      signal.removeEventListener('abort', onAbort)
+    }
+    const onPeer = () => {
+      cleanup()
+      resolve()
+    }
+    const onAbort = () => {
+      cleanup()
+      reject(signal.reason)
+    }
+    // whenReady() también resuelve por tiempo, aunque el servidor todavía no haya respondido.
+    adapter.on('peer-candidate', onPeer)
+    signal.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
 async function initEditor() {
   const id = getDocIdFromUrl()
-  console.log('docId:', id)
-  
-  if (!id) {
-    console.error('No docId found in URL')
+  const documentUrl = `automerge:${id ?? ''}`
+  if (!id || !isValidAutomergeUrl(documentUrl)) {
+    editorLoadFailed.value = true
     return
   }
   
   docId.value = id
   loadPanelLayout(id)
-
-  // Crear el repositorio con WebSocket network adapter
-  console.log('Creando Repo con WebSocket...')
-  
-  const wsUrl = webSocketUrl()
-  console.log('WebSocket URL:', wsUrl)
-  
-  // Crear el adapter de red
-  const networkAdapter = new BrowserWebSocketClientAdapter(wsUrl)
-  
+  const networkAdapter = new BrowserWebSocketClientAdapter(webSocketUrl())
+  const signal = editorLoad.signal
+  const deadline = window.setTimeout(() => {
+    editorLoad.abort(new Error('El servidor tardó demasiado en responder'))
+  }, 20_000)
   try {
-    repo = new Repo({
-      network: [networkAdapter]
-    })
-
-    // Esperar a que la conexión WebSocket esté lista antes de buscar el documento
-    console.log('Esperando conexión WebSocket...')
-    await networkAdapter.whenReady()
-    console.log('✓ Conexión WebSocket establecida')
-
-    // Intentar encontrar el documento existente
-    console.log('Buscando documento existente con ID:', id)
-    
-    console.log(`repo.find(automerge:${id})`)
-    
-    // En automerge-repo v2 alpha, find() devuelve un documento que puede estar vide o sin sincronizar
-    // No lanza error, así que manejamos el caso de campo vacío
-    docHandle = await repo.find<ProjectData>(`automerge:${id}` as any)
-    console.log('✓ repo.find() completado, docHandle:', !!docHandle)
-    
-    if (!docHandle) {
-      console.log('  -> docHandle es null, creando documento nuevo...')
-      docHandle = await repo.create<ProjectData>({
-        files: { 'main.tex': '\\documentclass{article}\n\\begin{document}\n\\end{document}' },
-      } as ProjectData)
-      console.log('✓ Documento creado:', docHandle.documentId)
-    }
-    
-    // Esperar a que el documento esté listo (tiene archivos o es nuevo)
-    let attempts = 0
-    const maxAttempts = 20
-    while (attempts < maxAttempts) {
-      const doc = docHandle.doc()
-      if (doc && (doc.files || (doc as any).text)) {
-        console.log('✓ Documento listo después de', attempts, 'intentos')
-        break
-      }
-      console.log('  Esperando documento listo..., intento', attempts + 1)
-      await new Promise(resolve => setTimeout(resolve, 100))
-      attempts++
-    }
+    repo = new Repo({ network: [networkAdapter] })
+    await waitForSyncPeer(networkAdapter, signal)
+    docHandle = await repo.find<ProjectData>(documentUrl, { signal })
+    signal.throwIfAborted()
 
     // La selección de archivo es local a esta pantalla, no se comparte por Automerge.
     const initDoc = docHandle.doc()
@@ -973,23 +955,33 @@ async function initEditor() {
     removeDocChangeListener = () => docHandle?.off('change', handleChange)
 
     if (!editor.value) {
-      console.error('Editor element not found')
-      return
+      throw new Error('No se encontró el contenedor del editor')
     }
 
     createEditorView(activeFile.value)
+    editorReady.value = true
     presenceActive = true
     connectPresence()
     updateLocalCursor(0, 0)
     refreshCursors()
-    console.log('✓ Editor inicializado correctamente')
   } catch (error) {
+    if (signal.reason?.name === 'AbortError') return
+    editorLoadFailed.value = true
     console.error('Error al inicializar el editor:', error)
+    void repo?.shutdown()
+    repo = null
+  } finally {
+    window.clearTimeout(deadline)
   }
+}
+
+function reloadEditor() {
+  window.location.reload()
 }
 
 // Limpiar al desmontar
 onUnmounted(() => {
+  editorLoad.abort()
   stopPresence()
   window.removeEventListener('resize', schedulePdfPreviewFit)
   window.removeEventListener('resize', updateViewportWidth)
@@ -1002,6 +994,7 @@ onUnmounted(() => {
   editorView?.destroy()
   removeDocChangeListener?.()
   removeDocChangeListener = null
+  void repo?.shutdown()
   cleanup()
 })
 
@@ -1040,7 +1033,7 @@ onMounted(() => {
         <button 
           class="btn btn-primary" 
           @click="compileLatex" 
-          :disabled="isCompiling"
+          :disabled="isCompiling || !editorReady"
         >
           <span v-if="isCompiling" class="spinner"></span>
           {{ isLoadingCompiler ? 'Cargando motor...' : isCompiling ? 'Compilando...' : 'Compilar PDF' }}
@@ -1051,11 +1044,11 @@ onMounted(() => {
       </div>
       <div class="toolbar-right">
         <span
-          v-if="!presenceConnected"
+          v-if="editorReady && !presenceConnected"
           class="sync-status"
           role="status"
-          aria-label="Desconectado"
-          title="Desconectado"
+          aria-label="Presencia desconectada"
+          title="Presencia desconectada"
         >●</span>
         <!-- Presence / Usuarios conectados -->
         <div class="presence-avatars" v-if="connectedUsers.length > 0">
@@ -1161,6 +1154,13 @@ onMounted(() => {
         <div class="panel-header">
           Editor LaTeX: {{ activeFile }}
         </div>
+        <div v-if="editorLoadFailed" class="editor-load-status" role="alert">
+          No se pudo abrir el documento.
+          <button class="btn btn-small btn-secondary" type="button" @click="reloadEditor">
+            Reintentar
+          </button>
+        </div>
+        <p v-else-if="!editorReady" class="editor-load-status" role="status">Cargando documento…</p>
         <div ref="editor" class="editor-container"></div>
       </div>
 
@@ -1287,6 +1287,13 @@ onMounted(() => {
 .sync-status {
   font-size: 14px;
   color: #ef778c;
+}
+
+.editor-load-status {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding: 12px;
 }
 
 /* Buttons */
