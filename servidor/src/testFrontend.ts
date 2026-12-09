@@ -1,8 +1,11 @@
-import { createReadStream } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { createReadStream, createWriteStream } from 'node:fs'
 import { readdir, stat } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { extname, join } from 'node:path'
+import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
+import { constants, createBrotliCompress } from 'node:zlib'
 
 const contentTypes: Record<string, string> = {
   '.css': 'text/css; charset=utf-8',
@@ -14,11 +17,14 @@ const contentTypes: Record<string, string> = {
   '.sty': 'text/plain; charset=utf-8',
 }
 
-type Asset = { path: string; size: number; etag: string }
+type Representation = { path: string; size: number; etag: string }
+type Asset = Representation & { brotli?: Representation }
+const busyTeXPath = '/core/busytex/'
+const compressedFiles = ['busytex.wasm', 'texlive-basic.data', 'texlive-recommended.data']
 
 async function indexAssets(directory: string, assets: Map<string, Asset>, prefix = '') {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
-    if (entry.name.startsWith('.')) continue
+    if (entry.name.startsWith('.') || entry.name.endsWith('.br')) continue
     const path = join(directory, entry.name)
     const url = `${prefix}/${encodeURIComponent(entry.name)}`
     if (entry.isDirectory()) await indexAssets(path, assets, url)
@@ -29,11 +35,52 @@ async function indexAssets(directory: string, assets: Map<string, Asset>, prefix
   }
 }
 
+async function compress(asset: Asset) {
+  const path = `${asset.path}.br`
+  const hash = createHash('sha256')
+  const checksum = new Transform({
+    transform(chunk, _encoding, done) {
+      hash.update(chunk)
+      done(null, chunk)
+    },
+  })
+  await pipeline(
+    createReadStream(asset.path),
+    checksum,
+    createBrotliCompress({ params: { [constants.BROTLI_PARAM_QUALITY]: 5 } }),
+    createWriteStream(path),
+  )
+  const id = hash.digest('hex')
+  asset.etag = `"${id}"`
+  asset.brotli = { path, size: (await stat(path)).size, etag: `"${id}-br"` }
+}
+
+function acceptsBrotli(header = '') {
+  return header.split(',').some(item => {
+    const [encoding, ...parameters] = item.trim().toLowerCase().split(';')
+    return encoding.trim() === 'br' && !parameters.some(value => /^q\s*=\s*0(?:\.0*)?$/.test(value.trim()))
+  })
+}
+
 export async function createTestFrontend(directory: string, hasSession: (request: IncomingMessage) => boolean) {
   const assets = new Map<string, Asset>()
   await indexAssets(directory, assets)
   const index = assets.get('/index.html')
   if (!index) throw new Error('Falta el cliente de prueba compilado. Ejecutá .\\iniciar.ps1 -Prueba.')
+
+  const worker = assets.get(`${busyTeXPath}busytex_worker.js`)
+  const downloadWorker = assets.get('/busytex-prueba-worker.js')
+  if (!worker || !downloadWorker) throw new Error('Faltan los workers de BusyTeX en el cliente de prueba')
+  assets.set(`${busyTeXPath}busytex-worker-original.js`, worker)
+  assets.set(`${busyTeXPath}busytex_worker.js`, downloadWorker)
+  assets.delete('/busytex-prueba-worker.js')
+
+  console.log('Preparando recursos comprimidos de BusyTeX para la instancia de prueba...')
+  await Promise.all(compressedFiles.map(name => {
+    const asset = assets.get(`${busyTeXPath}${name}`)
+    if (!asset) throw new Error(`Falta el recurso de BusyTeX ${name}`)
+    return compress(asset)
+  }))
 
   return async (request: IncomingMessage, response: ServerResponse) => {
     if (request.method !== 'GET' && request.method !== 'HEAD') return false
@@ -41,24 +88,31 @@ export async function createTestFrontend(directory: string, hasSession: (request
     const isDocument = /^\/doc\/[A-Za-z0-9_-]+$/.test(path)
     const asset = path === '/' || isDocument ? index : assets.get(path)
     if (!asset) return false
-    if (path.startsWith('/core/busytex/') && !hasSession(request)) {
+    if (path.startsWith(busyTeXPath) && !hasSession(request)) {
       response.writeHead(403, { 'Cache-Control': 'no-store' }).end()
       return true
     }
 
     response.setHeader('X-Content-Type-Options', 'nosniff')
     response.setHeader('Cache-Control', 'private, no-cache')
-    response.setHeader('ETag', asset.etag)
-    if (request.headers['if-none-match'] === asset.etag) {
+    const compressed = acceptsBrotli(request.headers['accept-encoding']) ? asset.brotli : undefined
+    const representation = compressed ?? asset
+    if (asset.brotli) response.setHeader('Vary', 'Accept-Encoding')
+    response.setHeader('ETag', representation.etag)
+    if (request.headers['if-none-match'] === representation.etag) {
       response.writeHead(304).end()
       return true
     }
+    if (compressed) {
+      response.setHeader('Content-Encoding', 'br')
+      response.setHeader('X-Uncompressed-Length', asset.size)
+    }
     response.writeHead(200, {
       'Content-Type': contentTypes[extname(asset.path)] ?? 'application/octet-stream',
-      'Content-Length': asset.size,
+      'Content-Length': representation.size,
     })
     if (request.method === 'HEAD') response.end()
-    else await pipeline(createReadStream(asset.path), response)
+    else await pipeline(createReadStream(representation.path), response)
     return true
   }
 }

@@ -52,7 +52,10 @@ HTTPS se configura por separado. El script no lo activa.
 ### Compilación
 
 La compilación se hace en el navegador con pdfLaTeX (BusyTeX), solo al pulsar
-**Compilar PDF**. El paquete `texlyre-busytex` se distribuye bajo
+**Compilar PDF**. En la instancia de prueba, la primera compilación muestra
+el progreso de la descarga y puede tardar unos minutos a través de Funnel.
+El navegador guarda los recursos para reutilizarlos en las siguientes
+compilaciones. El paquete `texlyre-busytex` se distribuye bajo
 [AGPL-3.0-or-later](https://github.com/TeXlyre/texlyre-busytex/blob/main/LICENSE).
 El soporte de español de
 [Babel-Spanish](https://ctan.org/pkg/babel-spanish) se distribuye bajo

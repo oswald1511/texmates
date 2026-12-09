@@ -1,6 +1,12 @@
 import type { CompileResult } from 'texlyre-busytex'
 
 type Compiler = import('texlyre-busytex').PdfLatex
+type DownloadProgress = { loaded: number; total: number }
+type CompileOptions = {
+  onCompilerReady?: () => void
+  onDownload?: (progress: DownloadProgress) => void
+  signal?: AbortSignal
+}
 
 let compilerPromise: Promise<Compiler> | null = null
 
@@ -35,13 +41,49 @@ async function getCompiler(): Promise<Compiler> {
   }
 }
 
+function prepareDownloads(
+  files: { path: string; contents: string }[],
+  mainFile: string,
+  { onDownload, signal }: CompileOptions,
+) {
+  signal?.throwIfAborted()
+  return new Promise<void>((resolve, reject) => {
+    const worker = new Worker('/core/busytex/busytex_worker.js')
+    const stop = () => {
+      worker.terminate()
+      signal?.removeEventListener('abort', abort)
+    }
+    const abort = () => {
+      stop()
+      reject(signal?.reason)
+    }
+    signal?.addEventListener('abort', abort, { once: true })
+    worker.onmessage = ({ data }) => {
+      if (data.error) {
+        stop()
+        reject(new Error(data.error))
+      } else if (data.ready) {
+        stop()
+        resolve()
+      } else if (typeof data.loaded === 'number' && typeof data.total === 'number') {
+        onDownload?.({ loaded: data.loaded, total: data.total })
+      }
+    }
+    worker.onerror = () => {
+      stop()
+      reject(new Error('No se pudo iniciar la descarga de los recursos de LaTeX.'))
+    }
+    onDownload?.({ loaded: 0, total: 0 })
+    worker.postMessage({ prepare: true, mainFile, files })
+  })
+}
+
 export async function compileProject(
   files: Record<string, string>,
   mainFile: string,
-  onCompilerReady?: () => void,
+  options: CompileOptions = {},
 ): Promise<CompileResult> {
-  const compiler = await getCompiler()
-  onCompilerReady?.()
+  const input = files[mainFile] ?? ''
   const additionalFiles = Object.entries(files)
     .filter(([path]) => path !== mainFile)
     .map(([path, content]) => ({ path, content }))
@@ -62,8 +104,19 @@ export async function compileProject(
     additionalFiles.push(...support.filter(({ path }) => !files[path]))
   }
 
+  if (import.meta.env.MODE === 'prueba') {
+    const sources = [{ path: mainFile, contents: input }, ...additionalFiles.map(({ path, content }) => ({
+      path, contents: content,
+    }))]
+    await prepareDownloads(sources, mainFile, options)
+  }
+  options.signal?.throwIfAborted()
+  const compiler = await getCompiler()
+  options.signal?.throwIfAborted()
+  options.onCompilerReady?.()
+
   return compiler.compile({
-    input: files[mainFile] ?? '',
+    input,
     mainTexPath: mainFile,
     additionalFiles,
     bibtex: /\\bibliography\s*\{/.test(files[mainFile] ?? '')

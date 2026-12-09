@@ -197,6 +197,14 @@ const editorLoadFailed = ref(false)
 const editorLoad = new AbortController()
 const isCompiling = ref(false)
 const isLoadingCompiler = ref(false)
+const compilerDownload = ref<{ loaded: number; total: number } | null>(null)
+const downloadLabel = computed(() => {
+  const download = compilerDownload.value
+  if (!download) return ''
+  if (!download.total) return 'Preparando la descarga de LaTeX…'
+  const mib = 1024 * 1024
+  return `Descargando LaTeX: ${(download.loaded / mib).toFixed(1)} de ${(download.total / mib).toFixed(1)} MiB`
+})
 const compileError = ref<string | null>(null)
 const compileLog = ref<string | null>(null)
 const showFullLog = ref(false)
@@ -826,9 +834,15 @@ async function compileLatex() {
   }
 
   try {
-    const result = await compileProject(filesForCompile, activeFile.value, () => {
-      isLoadingCompiler.value = false
+    const result = await compileProject(filesForCompile, activeFile.value, {
+      signal: editorLoad.signal,
+      onDownload: (progress) => { compilerDownload.value = progress },
+      onCompilerReady: () => {
+        compilerDownload.value = null
+        isLoadingCompiler.value = false
+      },
     })
+    if (editorLoad.signal.aborted) return
 
     if (result.success && result.pdf) {
       // Limpiar URL anterior si existe
@@ -845,9 +859,11 @@ async function compileLatex() {
       compileLog.value = result.log || ''
     }
   } catch (error) {
+    if (editorLoad.signal.aborted) return
     compileError.value = error instanceof Error ? error.message : 'No se pudo iniciar BusyTeX'
     console.error('Error compilando:', error)
   } finally {
+    compilerDownload.value = null
     isLoadingCompiler.value = false
     isCompiling.value = false
   }
@@ -1036,7 +1052,7 @@ onMounted(() => {
           :disabled="isCompiling || !editorReady"
         >
           <span v-if="isCompiling" class="spinner"></span>
-          {{ isLoadingCompiler ? 'Cargando motor...' : isCompiling ? 'Compilando...' : 'Compilar PDF' }}
+          {{ compilerDownload ? 'Descargando LaTeX…' : isLoadingCompiler ? 'Cargando motor...' : isCompiling ? 'Compilando...' : 'Compilar PDF' }}
         </button>
         <button class="btn btn-secondary" @click="togglePreview">
           {{ showPreview ? 'Ocultar Preview' : 'Mostrar Preview' }}
@@ -1070,6 +1086,10 @@ onMounted(() => {
         </div>
       </div>
     </div>
+
+    <p v-if="compilerDownload" class="compiler-download" role="status">
+      {{ downloadLabel }}. La primera descarga puede tardar unos minutos.
+    </p>
 
     <!-- Error banner -->
     <div v-if="compileError" class="error-banner">
@@ -1294,6 +1314,13 @@ onMounted(() => {
   justify-items: start;
   gap: 8px;
   padding: 12px;
+}
+
+.compiler-download {
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  font-size: 13px;
 }
 
 /* Buttons */
