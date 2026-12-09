@@ -6,9 +6,24 @@ import wasm from 'vite-plugin-wasm'
 const wasmPlugin = wasm as unknown as () => Plugin
 
 // https://vite.dev/config/
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [vue(), wasmPlugin()],
-  server: {
+  server: mode === 'prueba' ? {
+    host: '127.0.0.1',
+    port: 4174,
+    strictPort: true,
+    proxy: {
+      '^/sync(?:\\?|$)': {
+        target: 'ws://127.0.0.1:3002',
+        ws: true,
+        rewrite: path => path.replace(/^\/sync/, '/'),
+      },
+      '^/presence(?:\\?|$)': {
+        target: 'ws://127.0.0.1:3002',
+        ws: true,
+      },
+    },
+  } : {
     port: 4173,
   },
   build: {
@@ -26,4 +41,4 @@ export default defineConfig({
   },
   // Configuración para que el preview sirva index.html para rutas de SPA
   // Esto es necesario para que las rutas como /doc/xxx funcionen
-})
+}))

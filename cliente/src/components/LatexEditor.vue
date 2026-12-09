@@ -15,6 +15,7 @@ import {
 import { BrowserWebSocketClientAdapter } from '@automerge/automerge-repo-network-websocket'
 import { automergeSyncPlugin, type DocHandle as CodeMirrorDocHandle } from '@automerge/automerge-codemirror'
 import { compileProject } from '../lib/browserLatex'
+import { webSocketUrl } from '../lib/webSocketUrl'
 
 // Tipo para cursor remoto
 type RemoteCursor = {
@@ -558,8 +559,7 @@ function schedulePdfPreviewFit() {
 
 function connectPresence() {
   if (!presenceActive || !docId.value) return
-  const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
-  const socket = new WebSocket(`${protocol}//${location.hostname}:3001/presence?doc=${encodeURIComponent(docId.value)}`)
+  const socket = new WebSocket(webSocketUrl(`/presence?doc=${encodeURIComponent(docId.value)}`))
   presenceSocket = socket
   socket.onopen = () => {
     socket.send(JSON.stringify({
@@ -890,8 +890,7 @@ async function initEditor() {
   // Crear el repositorio con WebSocket network adapter
   console.log('Creando Repo con WebSocket...')
   
-  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-  const wsUrl = `${protocol}//${window.location.hostname}:3001`
+  const wsUrl = webSocketUrl()
   console.log('WebSocket URL:', wsUrl)
   
   // Crear el adapter de red

@@ -12,13 +12,18 @@ const __dirname = dirname(fileURLToPath(import.meta.url))
 
 // Crear el almacenamiento en disco
 // Los archivos se guardarán en automerge-repo-data/ dentro del directorio del servidor
-const dataDir = join(__dirname, '..', 'automerge-repo-data')
+const isLocalTest = process.env.TEXMATES_LOCAL_TEST === '1'
+const dataDir = isLocalTest
+  ? join(__dirname, '..', 'datos', 'prueba')
+  : join(__dirname, '..', 'automerge-repo-data')
 console.log('Almacenamiento en:', dataDir)
 
 const storageAdapter = new NodeFSStorageAdapter(dataDir)
 
 // Puerto en el que escuchará el servidor
-const PORT = parseInt(process.env.PORT || '3001', 10)
+const PORT = isLocalTest ? 3002 : parseInt(process.env.PORT || '3001', 10)
+const testHost = '127.0.0.1'
+const testOrigin = `http://${testHost}:4174`
 
 // Servidor HTTP para el estado y la conexión WebSocket colaborativa.
 const httpServer = createServer((req: IncomingMessage, res: ServerResponse) => {
@@ -35,12 +40,19 @@ const httpServer = createServer((req: IncomingMessage, res: ServerResponse) => {
 })
 
 // WebSocket server para Automerge
-const wsServer = new WebSocketServer({ noServer: true })
+const wsServer = new WebSocketServer({
+  noServer: true,
+  ...(isLocalTest ? { maxPayload: 4 * 1024 * 1024 } : {}),
+})
 const presenceServer = new WebSocketServer({ noServer: true, maxPayload: 4096 })
 const wss = new NodeWSServerAdapter(wsServer)
 setupPresence(presenceServer)
 
 httpServer.on('upgrade', (request, socket, head) => {
+  if (isLocalTest && request.headers.origin !== testOrigin) {
+    socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
+    return
+  }
   const path = new URL(request.url ?? '/', 'http://localhost').pathname
   if (path === '/presence') {
     const origin = request.headers.origin
@@ -80,9 +92,9 @@ wsServer.on('error', (err) => {
   console.error('WebSocket error:', err)
 })
 
-httpServer.listen(PORT, () => {
+httpServer.listen(PORT, isLocalTest ? testHost : undefined, () => {
   console.log(`Servidor HTTP + WebSocket escuchando en el puerto ${PORT}`)
-  console.log(`  WebSocket: ws://localhost:${PORT}`)
+  console.log(`  WebSocket: ws://${isLocalTest ? testHost : 'localhost'}:${PORT}`)
 })
 
 // Exportar para testing

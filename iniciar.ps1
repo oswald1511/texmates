@@ -1,9 +1,21 @@
 # Desde la raiz del proyecto: .\iniciar.ps1
 # Inicia servidor y cliente sin tocar documentos guardados ni procesos ajenos.
+param([switch]$Prueba)
+
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
+$backendPort = 3001
+$frontendUrl = 'http://localhost:4173'
+$frontendArgs = @('run', 'dev')
+$frontendPort = 4173
+if ($Prueba) {
+    $backendPort = 3002
+    $frontendPort = 4174
+    $frontendUrl = "http://127.0.0.1:$frontendPort"
+    $frontendArgs += @('--', '--mode', 'prueba')
+}
 
-foreach ($port in 3001, 4173) {
+foreach ($port in $backendPort, $frontendPort) {
     if (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) {
         throw "El puerto $port ya esta ocupado. Cerra ese proceso antes de iniciar texmates."
     }
@@ -24,8 +36,14 @@ $npm = (Get-Command npm.cmd -ErrorAction Stop).Source
 $backend = $null
 
 try {
-    $backend = Start-Process -FilePath $npm -ArgumentList 'run', 'dev' `
-        -WorkingDirectory (Join-Path $root 'servidor') -NoNewWindow -PassThru
+    $previousMode = $env:TEXMATES_LOCAL_TEST
+    try {
+        $env:TEXMATES_LOCAL_TEST = if ($Prueba) { '1' } else { '0' }
+        $backend = Start-Process -FilePath $npm -ArgumentList 'run', 'dev' `
+            -WorkingDirectory (Join-Path $root 'servidor') -NoNewWindow -PassThru
+    } finally {
+        $env:TEXMATES_LOCAL_TEST = $previousMode
+    }
 
     $ready = $false
     for ($attempt = 0; $attempt -lt 30; $attempt++) {
@@ -33,7 +51,7 @@ try {
             throw "El servidor termino antes de estar disponible (codigo $($backend.ExitCode))."
         }
         try {
-            $health = Invoke-RestMethod -Uri 'http://127.0.0.1:3001/health' -TimeoutSec 1
+            $health = Invoke-RestMethod -Uri "http://127.0.0.1:$backendPort/health" -TimeoutSec 1
             if ($health.status -eq 'ok') {
                 $ready = $true
                 break
@@ -43,15 +61,18 @@ try {
         }
     }
     if (-not $ready) {
-        throw 'El servidor no respondio en el puerto 3001.'
+        throw "El servidor no respondio en el puerto $backendPort."
     }
 
-    Write-Host 'Servidor: http://localhost:3001'
-    Write-Host 'Cliente:  http://localhost:4173'
+    Write-Host "Servidor: http://127.0.0.1:$backendPort"
+    Write-Host "Cliente:  $frontendUrl"
     Write-Host 'Para detener ambos, presiona Ctrl+C.'
     Push-Location (Join-Path $root 'cliente')
     try {
-        & $npm run dev
+        & $npm @frontendArgs
+        if ($LASTEXITCODE -ne 0) {
+            throw "El cliente termino con codigo $LASTEXITCODE."
+        }
     } finally {
         Pop-Location
     }

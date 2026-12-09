@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { Repo } from '@automerge/automerge-repo'
 import { BrowserWebSocketClientAdapter } from '@automerge/automerge-repo-network-websocket'
+import { webSocketUrl } from '../lib/webSocketUrl'
 
 const router = useRouter()
 const docId = ref('')
@@ -20,8 +21,7 @@ async function crearNuevoDocumento() {
   
   try {
     // Crear repo para crear el documento
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-    const wsUrl = `${protocol}//${window.location.hostname}:3001`
+    const wsUrl = webSocketUrl()
     
     const repo = new Repo({
       network: [
