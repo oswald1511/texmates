@@ -24,16 +24,30 @@ está ocupado, avisa antes de arrancar. Los documentos se conservan en
 
 ### Instancia local de prueba
 
-Ejecutá `.\iniciar.ps1 -Prueba` y abrí <http://127.0.0.1:4174>. Puede
-funcionar en paralelo con la instancia habitual: usa el puerto interno `3002`
-y guarda sus documentos en `servidor/datos/prueba/` (ignorado por Git).
-El cliente y el servidor escuchan solo en esta PC. Este modo es para
-pruebas locales y no configura acceso desde internet.
+Ejecutá `.\iniciar.ps1 -Prueba` y abrí <http://127.0.0.1:4174>. Este modo
+genera `cliente/dist-prueba/` y sirve el cliente compilado y los WebSockets
+desde el mismo puerto. Puede funcionar en paralelo con la instancia habitual
+y guarda sus documentos en `servidor/datos/prueba/`. Las dos carpetas están
+ignoradas por Git.
+Si el puerto está ocupado, podés elegir otro con `-PuertoPrueba 4175`;
+en ese caso se usan `servidor/datos/prueba-4175/` y
+`servidor/datos/invitacion-prueba-4175.txt`, además de una compilación separada.
 
 En la pantalla de acceso, pegá el código de `servidor/datos/invitacion-prueba.txt`.
 El archivo es local y queda fuera de Git. La invitación vence dos horas después
 del arranque; reiniciar la instancia genera otra e invalida la anterior.
 Es una invitación a toda la instancia de prueba, no a un documento específico.
+
+Hay un máximo de 16 conexiones WebSocket simultáneas, contando edición y
+presencia, y 50 MiB de archivos de Automerge. Si una escritura supera la cuota,
+se pausa la sincronización, aparece un aviso y los datos guardados quedan en
+disco. El aviso conserva abierto el editor para que puedas copiar cambios
+que todavía no se hayan guardado.
+
+Para preparar un origen externo, usá `.\iniciar.ps1 -Prueba -OrigenPrueba `
+seguido del origen HTTPS exacto, sin ruta ni parámetros. El servidor sigue
+escuchando solo en `127.0.0.1` en el puerto elegido; el túnel que termina
+HTTPS se configura por separado. El script no lo activa.
 
 ### Compilación
 

@@ -3,6 +3,8 @@ node_modules/
 
 # Archivos generados del cliente
 cliente/dist/
+cliente/dist-prueba/
+cliente/dist-prueba-*/
 
 # Archivos generados del servidor
 servidor/dist/

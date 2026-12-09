@@ -7,30 +7,71 @@ import { dirname, join } from 'path'
 import { fileURLToPath } from 'url'
 import { setupPresence } from './presence.js'
 import { createTestAccess } from './testAccess.js'
+import { createTestFrontend } from './testFrontend.js'
+import { TestStorage } from './testStorage.js'
 
 // Obtener el directorio del archivo actual
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
-// Crear el almacenamiento en disco
-// Los archivos se guardarán en automerge-repo-data/ dentro del directorio del servidor
-const isLocalTest = process.env.TEXMATES_LOCAL_TEST === '1'
-const dataDir = isLocalTest
-  ? join(__dirname, '..', 'datos', 'prueba')
+const isTest = process.env.TEXMATES_LOCAL_TEST === '1'
+const defaultTestPort = 4174
+const PORT = Number(process.env.PORT || (isTest ? defaultTestPort : 3001))
+if (isTest && (!Number.isInteger(PORT) || PORT < 1024 || PORT > 65535)) {
+  throw new Error('El puerto de prueba debe estar entre 1024 y 65535')
+}
+const testName = PORT === defaultTestPort ? 'prueba' : `prueba-${PORT}`
+const dataDir = isTest
+  ? join(__dirname, '..', 'datos', testName)
   : join(__dirname, '..', 'automerge-repo-data')
 console.log('Almacenamiento en:', dataDir)
 
-const storageAdapter = new NodeFSStorageAdapter(dataDir)
-
-// Puerto en el que escuchará el servidor
-const PORT = isLocalTest ? 3002 : parseInt(process.env.PORT || '3001', 10)
 const testHost = '127.0.0.1'
-const testOrigin = `http://${testHost}:4174`
-const testAccess = isLocalTest
-  ? createTestAccess(testOrigin, join(dataDir, '..', 'invitacion-prueba.txt'))
+const storageLimit = 50 * 1024 * 1024
+const connectionLimit = 16
+const publicOrigin = isTest ? process.env.TEXMATES_TEST_ORIGIN : undefined
+if (publicOrigin) {
+  const url = new URL(publicOrigin)
+  if (url.protocol !== 'https:' || (publicOrigin !== url.origin && publicOrigin !== `${url.origin}/`)) {
+    throw new Error('El origen de prueba debe ser una dirección HTTPS sin ruta, parámetros ni credenciales')
+  }
+}
+
+// WebSocket server para Automerge
+const wsServer = new WebSocketServer({
+  noServer: true,
+  ...(isTest ? { maxPayload: 4 * 1024 * 1024 } : {}),
+})
+const presenceServer = new WebSocketServer({ noServer: true, maxPayload: 4096 })
+const wss = new NodeWSServerAdapter(wsServer)
+setupPresence(presenceServer)
+
+function closeTestConnections(code: number, reason: string) {
+  for (const server of [wsServer, presenceServer]) {
+    for (const client of server.clients) client.close(code, reason)
+  }
+}
+
+const limitedStorage = isTest
+  ? await TestStorage.open(dataDir, storageLimit, () => closeTestConnections(1013, 'Almacenamiento de prueba pausado'))
+  : null
+const storageAdapter = limitedStorage ?? new NodeFSStorageAdapter(dataDir)
+
+function storageStatus() {
+  if (limitedStorage?.failure === 'quota') return 507
+  if (limitedStorage?.failure === 'disk') return 503
+  return 204
+}
+
+const testOrigin = publicOrigin ? new URL(publicOrigin).origin : `http://${testHost}:${PORT}`
+const testAccess = isTest
+  ? createTestAccess(testOrigin, join(dataDir, '..', `invitacion-${testName}.txt`), storageStatus)
+  : null
+const testFrontend = testAccess
+  ? await createTestFrontend(join(__dirname, '..', '..', 'cliente', `dist-${testName}`), testAccess.hasSession)
   : null
 
 // Servidor HTTP para el estado y la conexión WebSocket colaborativa.
-const httpServer = createServer((req: IncomingMessage, res: ServerResponse) => {
+async function handleHttp(req: IncomingMessage, res: ServerResponse) {
   if (testAccess && req.url === '/acceso-prueba') {
     testAccess.handleRequest(req, res)
     return
@@ -43,27 +84,31 @@ const httpServer = createServer((req: IncomingMessage, res: ServerResponse) => {
     return
   }
 
+  if (await testFrontend?.(req, res)) return
+
   // 404 para otras rutas
   res.writeHead(404, { 'Content-Type': 'application/json' })
   res.end(JSON.stringify({ error: 'Not found' }))
+}
+const httpServer = createServer((request, response) => {
+  void handleHttp(request, response).catch(() => {
+    if (response.destroyed) return
+    if (response.headersSent) response.destroy()
+    else response.writeHead(500).end()
+  })
 })
-
-// WebSocket server para Automerge
-const wsServer = new WebSocketServer({
-  noServer: true,
-  ...(isLocalTest ? { maxPayload: 4 * 1024 * 1024 } : {}),
-})
-const presenceServer = new WebSocketServer({ noServer: true, maxPayload: 4096 })
-const wss = new NodeWSServerAdapter(wsServer)
-setupPresence(presenceServer)
 
 httpServer.on('upgrade', (request, socket, head) => {
   if (testAccess && !testAccess.allowsUpgrade(request)) {
     socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
     return
   }
-  const path = new URL(request.url ?? '/', 'http://localhost').pathname
-  if (path === '/presence') {
+  if (testAccess && (limitedStorage?.failure || wsServer.clients.size + presenceServer.clients.size >= connectionLimit)) {
+    socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
+    return
+  }
+  const path = (request.url ?? '/').split('?', 1)[0]
+  if (path === '/presence' && !testAccess) {
     const origin = request.headers.origin
     try {
       if (!origin || new URL(origin).hostname !== new URL(`http://${request.headers.host}`).hostname) {
@@ -74,10 +119,12 @@ httpServer.on('upgrade', (request, socket, head) => {
       socket.destroy()
       return
     }
+  }
+  if (path === '/presence') {
     presenceServer.handleUpgrade(request, socket, head, ws => {
       presenceServer.emit('connection', ws, request)
     })
-  } else if (path === '/') {
+  } else if (path === (testAccess ? '/sync' : '/')) {
     wsServer.handleUpgrade(request, socket, head, ws => {
       wsServer.emit('connection', ws, request)
     })
@@ -101,17 +148,13 @@ wsServer.on('error', (err) => {
   console.error('WebSocket error:', err)
 })
 
-httpServer.listen(PORT, isLocalTest ? testHost : undefined, () => {
+httpServer.listen(PORT, isTest ? testHost : undefined, () => {
   if (testAccess) {
-    const expiration = testAccess.start(() => {
-      for (const server of [wsServer, presenceServer]) {
-        for (const client of server.clients) client.close(1008, 'Invitación vencida')
-      }
-    })
+    const expiration = testAccess.start(() => closeTestConnections(1008, 'Invitación vencida'))
     httpServer.once('close', () => clearTimeout(expiration))
   }
   console.log(`Servidor HTTP + WebSocket escuchando en el puerto ${PORT}`)
-  console.log(`  WebSocket: ws://${isLocalTest ? testHost : 'localhost'}:${PORT}`)
+  console.log(`  WebSocket: ${isTest ? testOrigin.replace(/^http/, 'ws') + '/sync' : `ws://localhost:${PORT}`}`)
 })
 
 // Exportar para testing

@@ -1,10 +1,32 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref } from 'vue'
 
 const invite = ref('')
 const allowed = ref(false)
 const checking = ref(true)
 const message = ref('')
+const interruption = ref('')
+let statusTimer: ReturnType<typeof setTimeout> | undefined
+let active = true
+
+function accessIssue(status: number): string {
+  if (status === 507) return 'Se alcanzó el límite de almacenamiento. Los cambios nuevos no se guardan ni se sincronizan.'
+  if (status === 503) return 'El almacenamiento de prueba no está disponible. Los cambios nuevos no se guardan ni se sincronizan.'
+  if (status === 410) return 'La invitación venció. Pedile una nueva a quien inició la prueba.'
+  return ''
+}
+
+async function observeAccess() {
+  try {
+    const response = await fetch('/acceso-prueba')
+    interruption.value = response.status === 401
+      ? 'La sesión de prueba terminó. Guardá una copia de tus cambios y recargá para ingresar de nuevo.'
+      : accessIssue(response.status)
+  } catch {
+    // Una desconexión transitoria se puede recuperar sin cerrar el editor.
+  }
+  if (active && !interruption.value) statusTimer = setTimeout(observeAccess, 5_000)
+}
 
 async function checkAccess(method: 'GET' | 'POST') {
   checking.value = true
@@ -17,14 +39,13 @@ async function checkAccess(method: 'GET' | 'POST') {
     if (response.status === 204) {
       allowed.value = true
       invite.value = ''
-    } else if (response.status === 410) {
-      message.value = 'La invitación venció. Pedile una nueva a quien inició la prueba.'
+      statusTimer = setTimeout(observeAccess, 5_000)
     } else if (response.status === 429) {
       message.value = 'Hubo demasiados intentos. Volvé a probar en un minuto.'
     } else if (response.status === 401) {
       if (method === 'POST') message.value = 'La invitación no es válida.'
     } else {
-      message.value = 'No se pudo verificar el acceso a la instancia de prueba.'
+      message.value = accessIssue(response.status) || 'No se pudo verificar el acceso a la instancia de prueba.'
     }
   } catch {
     message.value = 'No se pudo conectar con la instancia de prueba.'
@@ -34,10 +55,17 @@ async function checkAccess(method: 'GET' | 'POST') {
 }
 
 onMounted(() => checkAccess('GET'))
+onUnmounted(() => {
+  active = false
+  clearTimeout(statusTimer)
+})
 </script>
 
 <template>
-  <slot v-if="allowed" />
+  <template v-if="allowed">
+    <p v-if="interruption" class="test-access-alert" role="alert">{{ interruption }}</p>
+    <slot />
+  </template>
   <main v-else class="test-access">
     <form class="test-access-form" @submit.prevent="checkAccess('POST')">
       <h1>Instancia de prueba</h1>
@@ -103,5 +131,15 @@ onMounted(() => checkAccess('GET'))
 
 .test-access-form button {
   background: var(--accent-button);
+}
+
+.test-access-alert {
+  position: fixed;
+  z-index: 100;
+  inset: auto 1rem 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--accent-border);
+  border-radius: 0.5rem;
+  background: var(--surface-raised);
 }
 </style>

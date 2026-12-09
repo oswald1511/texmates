@@ -1,21 +1,22 @@
 # Desde la raiz del proyecto: .\iniciar.ps1
 # Inicia servidor y cliente sin tocar documentos guardados ni procesos ajenos.
-param([switch]$Prueba)
+param(
+    [switch]$Prueba,
+    [string]$OrigenPrueba,
+    [ValidateRange(1024, 65535)][int]$PuertoPrueba = 4174
+)
 
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $backendPort = 3001
 $frontendUrl = 'http://localhost:4173'
-$frontendArgs = @('run', 'dev')
 $frontendPort = 4173
-if ($Prueba) {
-    $backendPort = 3002
-    $frontendPort = 4174
-    $frontendUrl = "http://127.0.0.1:$frontendPort"
-    $frontendArgs += @('--', '--mode', 'prueba')
+if (-not $Prueba -and ($OrigenPrueba -or $PSBoundParameters.ContainsKey('PuertoPrueba'))) {
+    throw '-OrigenPrueba y -PuertoPrueba requieren -Prueba.'
 }
 
-foreach ($port in $backendPort, $frontendPort) {
+$ports = if ($Prueba) { $PuertoPrueba } else { $backendPort, $frontendPort }
+foreach ($port in $ports) {
     if (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) {
         throw "El puerto $port ya esta ocupado. Cerra ese proceso antes de iniciar texmates."
     }
@@ -33,12 +34,40 @@ if (-not (Test-Path (Join-Path $root 'cliente/public/core/busytex/busytex_worker
 }
 
 $npm = (Get-Command npm.cmd -ErrorAction Stop).Source
+$previousMode = $env:TEXMATES_LOCAL_TEST
+if ($Prueba) {
+    $buildDir = if ($PuertoPrueba -eq 4174) { 'dist-prueba' } else { "dist-prueba-$PuertoPrueba" }
+    Write-Host "Generando cliente de prueba en cliente/$buildDir (incluye recursos locales de BusyTeX)."
+    & $npm run build --prefix (Join-Path $root 'cliente') -- --mode prueba --outDir $buildDir
+    if ($LASTEXITCODE -ne 0) {
+        throw "No se pudo compilar el cliente de prueba (codigo $LASTEXITCODE)."
+    }
+
+    $previousOrigin = $env:TEXMATES_TEST_ORIGIN
+    $previousPort = $env:PORT
+    try {
+        $env:TEXMATES_LOCAL_TEST = '1'
+        $env:TEXMATES_TEST_ORIGIN = $OrigenPrueba
+        $env:PORT = "$PuertoPrueba"
+        $url = if ($OrigenPrueba) { $OrigenPrueba } else { "http://127.0.0.1:$PuertoPrueba" }
+        Write-Host "Cliente de prueba: $url (servidor en 127.0.0.1:$PuertoPrueba)"
+        & $npm run dev --prefix (Join-Path $root 'servidor')
+        if ($LASTEXITCODE -ne 0) {
+            throw "El servidor de prueba termino con codigo $LASTEXITCODE."
+        }
+    } finally {
+        $env:TEXMATES_LOCAL_TEST = $previousMode
+        $env:TEXMATES_TEST_ORIGIN = $previousOrigin
+        $env:PORT = $previousPort
+    }
+    return
+}
+
 $backend = $null
 
 try {
-    $previousMode = $env:TEXMATES_LOCAL_TEST
     try {
-        $env:TEXMATES_LOCAL_TEST = if ($Prueba) { '1' } else { '0' }
+        $env:TEXMATES_LOCAL_TEST = '0'
         $backend = Start-Process -FilePath $npm -ArgumentList 'run', 'dev' `
             -WorkingDirectory (Join-Path $root 'servidor') -NoNewWindow -PassThru
     } finally {
@@ -69,7 +98,7 @@ try {
     Write-Host 'Para detener ambos, presiona Ctrl+C.'
     Push-Location (Join-Path $root 'cliente')
     try {
-        & $npm @frontendArgs
+        & $npm run dev
         if ($LASTEXITCODE -ne 0) {
             throw "El cliente termino con codigo $LASTEXITCODE."
         }

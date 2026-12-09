@@ -12,7 +12,8 @@ function digest(value: string) {
   return createHash('sha256').update(value).digest()
 }
 
-export function createTestAccess(origin: string, invitationPath: string) {
+export function createTestAccess(origin: string, invitationPath: string, storageStatus: () => 204 | 503 | 507) {
+  const secure = origin.startsWith('https:') ? '; Secure' : ''
   const invitation = randomBytes(32).toString('base64url')
   const expectedInvitation = digest(`Bearer ${invitation}`)
   const session = randomBytes(32).toString('base64url')
@@ -43,7 +44,7 @@ export function createTestAccess(origin: string, invitationPath: string) {
       return
     }
     if (request.method === 'GET') {
-      response.writeHead(hasSession(request) ? 204 : 401).end()
+      response.writeHead(hasSession(request) ? storageStatus() : 401).end()
       return
     }
     if (request.method !== 'POST') {
@@ -68,8 +69,8 @@ export function createTestAccess(origin: string, invitationPath: string) {
     }
 
     const remainingSeconds = Math.ceil((expiresAt - now) / 1000)
-    response.writeHead(204, {
-      'Set-Cookie': `${sessionCookie}=${session}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${remainingSeconds}`,
+    response.writeHead(storageStatus(), {
+      'Set-Cookie': `${sessionCookie}=${session}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${remainingSeconds}${secure}`,
     }).end()
   }
 
@@ -81,6 +82,7 @@ export function createTestAccess(origin: string, invitationPath: string) {
       return setTimeout(onExpiration, duration).unref()
     },
     handleRequest,
+    hasSession,
     allowsUpgrade(request: IncomingMessage) {
       return request.headers.origin === origin && hasSession(request)
     },
