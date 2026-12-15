@@ -1,0 +1,64 @@
+# Para mantenedores: generar el instalador desde la raíz del repositorio.
+param([string]$Compilador = 'ISCC.exe')
+$ErrorActionPreference = 'Stop'
+$iscc = (Get-Command $Compilador -ErrorAction Stop).Source
+$root = Split-Path $PSScriptRoot -Parent
+$output = Join-Path $root 'distribucion'
+$stage = Join-Path $output ([guid]::NewGuid().ToString('N'))
+$server = Join-Path $stage 'servidor'
+$client = Join-Path $stage 'cliente/dist-prueba-enlaces-4176'
+$node = 'node-v22.24.0-win-x64'
+$zip = Join-Path $output "$node.zip"
+$sha256 = '4263b6f719b291ceec663d4416100e745429f3981e76eb97d362409e635e3366'
+
+function Run-Npm {
+    & npm.cmd @args
+    if ($LASTEXITCODE) { throw "Falló npm $args" }
+}
+
+Push-Location $root
+try {
+    New-Item -ItemType Directory -Path $server -Force | Out-Null
+    if (-not (Test-Path $zip)) {
+        Invoke-WebRequest "https://nodejs.org/dist/v22.24.0/$node.zip" -OutFile $zip
+    }
+    if ((Get-FileHash $zip).Hash -ne $sha256) { throw "SHA-256 incorrecto: $zip" }
+    # Extraer solamente el runtime y sus licencias; el anfitrión no necesita npm.
+    & tar -xf $zip -C $stage --strip-components 1 "$node/node.exe" "$node/LICENSE"
+    if ($LASTEXITCODE) { throw 'No se pudo extraer Node.js.' }
+    Rename-Item "$stage/LICENSE" 'LICENSE-node.txt'
+
+    Run-Npm run preparar:soporte --prefix cliente
+    Run-Npm run build --prefix cliente '--' --mode prueba-enlaces --outDir $client
+    foreach ($file in 'busytex.wasm','texlive-basic.data','texlive-recommended.data','busytex_worker.js') {
+        if (-not (Test-Path "$client/core/busytex/$file")) { throw 'Falta ejecutar npm run preparar:busytex --prefix cliente' }
+    }
+    # El catálogo extra no está habilitado en Texmates.
+    Get-ChildItem "$client/core/busytex" -Filter 'texlive-extra.*' -File | Remove-Item
+    Run-Npm run build --prefix servidor '--' --outDir "$server/dist"
+    Copy-Item 'servidor/package.json','servidor/package-lock.json' $server
+    Run-Npm ci --prefix $server --omit=dev --ignore-scripts --no-audit --no-fund
+    # El cliente se entrega como un bundle, sin las carpetas npm originales.
+    $packages = (Get-Content 'cliente/package-lock.json' -Raw | ConvertFrom-Json -AsHashtable).packages
+    foreach ($name in $packages.Keys) {
+        if (-not $name -or $packages[$name].dev) { continue }
+        $source = Join-Path 'cliente' $name
+        if (-not (Test-Path $source)) { continue }
+        $licenses = Get-ChildItem $source -File | Where-Object Name -Match '^(licen[sc]e|notice|copying)(\.|$)'
+        if ($licenses) {
+            $dest = Join-Path "$stage/licencias" ($name -replace 'node_modules/', '')
+            New-Item -ItemType Directory -Path $dest -Force | Out-Null
+            $licenses | Copy-Item -Destination $dest
+        }
+    }
+    $env:TEXMATES_STAGE = $stage
+    & $iscc /Qp "$PSScriptRoot/texmates.iss"
+    if ($LASTEXITCODE) { throw 'Inno Setup no pudo generar el instalador.' }
+    $hash = (Get-FileHash "$output/Texmates-Setup.exe").Hash.ToLowerInvariant()
+    "$hash  Texmates-Setup.exe" | Set-Content "$output/Texmates-Setup.exe.sha256" -Encoding ascii
+    Write-Host "Instalador: $output\Texmates-Setup.exe"
+} finally {
+    Remove-Item Env:TEXMATES_STAGE -ErrorAction SilentlyContinue
+    if (Test-Path $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
+    Pop-Location
+}

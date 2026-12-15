@@ -24,10 +24,13 @@ if (isTest && (!Number.isInteger(PORT) || PORT < 1024 || PORT > 65535)) {
 }
 const testPrefix = useProjectLinks ? 'prueba-enlaces' : 'prueba'
 const testName = PORT === defaultTestPort ? testPrefix : `${testPrefix}-${PORT}`
+const dataRoot = useProjectLinks && process.env.TEXMATES_DATA_DIR
+  ? process.env.TEXMATES_DATA_DIR
+  : join(__dirname, '..', 'datos')
 const dataDir = isTest
-  ? join(__dirname, '..', 'datos', testName)
+  ? join(dataRoot, testName)
   : join(__dirname, '..', 'automerge-repo-data')
-console.log('Almacenamiento en:', dataDir)
+if (!process.env.TEXMATES_DATA_DIR) console.log('Almacenamiento en:', dataDir)
 
 const testHost = '127.0.0.1'
 const storageLimit = 50 * 1024 * 1024
@@ -154,7 +157,7 @@ httpServer.on('upgrade', (request, socket, head) => {
 
 // Log básico de conexión
 wsServer.on('connection', (socket) => {
-  console.log('Cliente WebSocket conectado:', socket.url)
+  if (!process.env.TEXMATES_DATA_DIR) console.log('Cliente WebSocket conectado:', socket.url)
 })
 
 wsServer.on('error', (err) => {
@@ -166,6 +169,7 @@ httpServer.listen(PORT, isTest ? testHost : undefined, () => {
     const expiration = testAccess.start(() => closeTestConnections(1008, 'Invitación vencida'))
     httpServer.once('close', () => clearTimeout(expiration))
   }
+  if (process.env.TEXMATES_DATA_DIR) return
   console.log(`Servidor HTTP + WebSocket escuchando en el puerto ${PORT}`)
   const syncPath = useProjectLinks ? '/proyectos/<id>/sync' : '/sync'
   console.log(`  WebSocket: ${isTest ? testOrigin.replace(/^http/, 'ws') + syncPath : `ws://localhost:${PORT}`}`)

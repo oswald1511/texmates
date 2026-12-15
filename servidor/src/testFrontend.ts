@@ -76,7 +76,7 @@ export async function createTestFrontend(directory: string, hasSession: (request
   assets.set(`${busyTeXPath}busytex_worker.js`, downloadWorker)
   assets.delete('/busytex-prueba-worker.js')
 
-  console.log('Preparando recursos comprimidos de BusyTeX para la instancia de prueba...')
+  if (!process.env.TEXMATES_DATA_DIR) console.log('Preparando recursos comprimidos de BusyTeX para la instancia de prueba...')
   await Promise.all(compressedFiles.map(name => {
     const asset = assets.get(`${busyTeXPath}${name}`)
     if (!asset) throw new Error(`Falta el recurso de BusyTeX ${name}`)

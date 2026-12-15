@@ -26,3 +26,6 @@ Thumbs.db
 
 # Skill de diseño Hue instalada solo en esta copia del proyecto
 /.opencode/skills/hue/
+
+# Instalador de Windows, entorno portable y archivos de empaquetado
+/distribucion/
