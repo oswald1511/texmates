@@ -200,6 +200,8 @@ const editorLoad = new AbortController()
 const readOnly = ref(false)
 const viewLink = ref('')
 const shareMessage = ref('')
+const shareMenu = ref<HTMLDetailsElement | null>(null)
+let shareTimer: number | undefined
 const projectStatus = ref('')
 let statusTimer: number | undefined
 const isCompiling = ref(false)
@@ -952,11 +954,28 @@ async function checkProjectStatus() {
   if (!editorLoad.signal.aborted) statusTimer = window.setTimeout(checkProjectStatus, 5_000)
 }
 
+function closeShareMenu() {
+  if (!shareMenu.value?.open) return
+  shareMenu.value.open = false
+  shareMenu.value.querySelector('summary')?.focus()
+}
+
+function dismissShareMenu(event: PointerEvent) {
+  if (shareMenu.value?.open && !shareMenu.value.contains(event.target as Node)) {
+    shareMenu.value.open = false
+  }
+}
+
 async function copyProjectLink(onlyView: boolean) {
-  const url = onlyView ? new URL(viewLink.value, window.location.origin).href : window.location.href
+  if (onlyView && !viewLink.value && !readOnly.value) return
+  const url = onlyView && !readOnly.value ? new URL(viewLink.value, window.location.origin).href : window.location.href
+  closeShareMenu()
   try {
     await navigator.clipboard.writeText(url)
-    shareMessage.value = 'Enlace copiado'
+    if (editorLoad.signal.aborted) return
+    window.clearTimeout(shareTimer)
+    shareMessage.value = '✓ Enlace copiado'
+    shareTimer = window.setTimeout(() => { shareMessage.value = '' }, 2000)
   } catch {
     window.prompt('Enlace del documento', url)
   }
@@ -1056,6 +1075,7 @@ function reloadEditor() {
 onUnmounted(() => {
   editorLoad.abort()
   window.clearTimeout(statusTimer)
+  window.clearTimeout(shareTimer)
   stopPresence()
   window.removeEventListener('resize', updateViewportWidth)
   endPanelResize()
@@ -1070,6 +1090,7 @@ onUnmounted(() => {
 
 onMounted(() => {
   window.addEventListener('resize', updateViewportWidth)
+  window.addEventListener('pointerdown', dismissShareMenu, { signal: editorLoad.signal })
   initEditor()
 })
 </script>
@@ -1094,17 +1115,20 @@ onMounted(() => {
             <path :d="filesSidebarCollapsed ? 'M14 9l3 3-3 3' : 'M17 9l-3 3 3 3'" />
           </svg>
         </button>
-        <span class="doc-id">Documento: {{ docId }}</span>
-        <details v-if="usesProjectLinks && editorReady" class="share-links">
-          <summary class="btn btn-small btn-secondary">Compartir</summary>
-          <div class="share-menu">
-            <button class="btn btn-small btn-secondary" type="button" @click="copyProjectLink(false)">
-              {{ readOnly ? 'Copiar enlace' : 'Copiar enlace de edición' }}
-            </button>
-            <button v-if="viewLink" class="btn btn-small btn-secondary" type="button" @click="copyProjectLink(true)">Copiar enlace solo lectura</button>
-            <p v-if="shareMessage" role="status">{{ shareMessage }}</p>
-          </div>
-        </details>
+        <span v-if="!usesProjectLinks" class="doc-id">Documento: {{ docId }}</span>
+        <div v-else-if="editorReady" class="share-links">
+          <details ref="shareMenu" @keydown.esc="closeShareMenu">
+            <summary class="btn btn-small btn-secondary" @click="shareMessage = ''">
+              Compartir
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
+            </summary>
+            <div class="share-menu">
+              <button v-if="!readOnly" class="btn btn-small btn-secondary" type="button" @click="copyProjectLink(false)">Copiar enlace de edición</button>
+              <button v-if="readOnly || viewLink" class="btn btn-small btn-secondary" type="button" @click="copyProjectLink(true)">Copiar enlace de solo lectura</button>
+            </div>
+          </details>
+          <span v-if="shareMessage" class="share-feedback" role="status">{{ shareMessage }}</span>
+        </div>
       </div>
       <div class="toolbar-center">
         <button 
@@ -1325,20 +1349,26 @@ onMounted(() => {
 }
 
 .share-links { position: relative; flex: none; }
-.share-links summary { list-style: none; cursor: pointer; }
-.share-menu {
+.share-links summary { display: flex; align-items: center; gap: 5px; list-style: none; cursor: pointer; }
+.share-links summary::-webkit-details-marker { display: none; }
+.share-links svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; }
+.share-links details[open] svg { transform: rotate(180deg); }
+.share-menu, .share-feedback {
   position: absolute;
-  z-index: 5;
-  right: 0;
+  z-index: 10;
+  left: 0;
   top: calc(100% + 4px);
   display: grid;
   gap: 6px;
-  min-width: max-content;
+  width: max-content;
+  max-width: calc(100vw - 76px);
+  box-sizing: border-box;
   padding: 8px;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 6px;
 }
+.share-feedback { pointer-events: none; font-size: 13px; color: var(--text-h); }
 
 .files-toggle-icon {
   width: 20px;
