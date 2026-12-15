@@ -10,15 +10,25 @@ type CompileOptions = {
 }
 
 let compilerPromise: Promise<Compiler> | null = null
+let runner: import('texlyre-busytex').BusyTexRunner | undefined
+let reportProgress: CompileOptions['onDownload']
+let spanishSupport: Promise<{ path: string; content: string }[]> | undefined
 
-async function getCompiler(): Promise<Compiler> {
+async function getCompiler(files: Record<string, string>, mainFile: string, options: CompileOptions): Promise<Compiler> {
   if (!compilerPromise) {
     compilerPromise = (async () => {
       // Cargar el motor y sus recursos solo al pulsar Compilar por primera vez.
       const { BusyTexRunner, PdfLatex } = await import('texlyre-busytex')
-      const runner = new BusyTexRunner({
+      const packages = isTestClient
+        ? await resolvePackages(Object.entries(files).map(([path, contents]) => ({ path, contents })), mainFile, options)
+        : ['/core/busytex/texlive-basic.js']
+      options.signal?.throwIfAborted()
+      runner = new BusyTexRunner({
         busytexBasePath: '/core/busytex',
-        preloadDataPackages: ['/core/busytex/texlive-basic.js'],
+        preloadDataPackages: packages,
+        onDownloadProgress: ({ loaded, total }) => {
+          if (total > 1) reportProgress?.({ loaded, total })
+        },
         catalogDataPackages: [
           '/core/busytex/texlive-basic.js',
           '/core/busytex/texlive-recommended.js',
@@ -29,6 +39,7 @@ async function getCompiler(): Promise<Compiler> {
         return new PdfLatex(runner)
       } catch (error) {
         runner.terminate()
+        runner = undefined
         throw error
       }
     })()
@@ -42,13 +53,13 @@ async function getCompiler(): Promise<Compiler> {
   }
 }
 
-function prepareDownloads(
+function resolvePackages(
   files: { path: string; contents: string }[],
   mainFile: string,
   { onDownload, signal }: CompileOptions,
 ) {
   signal?.throwIfAborted()
-  return new Promise<void>((resolve, reject) => {
+  return new Promise<string[]>((resolve, reject) => {
     const worker = new Worker('/core/busytex/busytex_worker.js')
     const stop = () => {
       worker.terminate()
@@ -63,11 +74,9 @@ function prepareDownloads(
       if (data.error) {
         stop()
         reject(new Error(data.error))
-      } else if (data.ready) {
+      } else if (data.packages) {
         stop()
-        resolve()
-      } else if (typeof data.loaded === 'number' && typeof data.total === 'number') {
-        onDownload?.({ loaded: data.loaded, total: data.total })
+        resolve(data.packages)
       }
     }
     worker.onerror = () => {
@@ -84,6 +93,19 @@ export async function compileProject(
   mainFile: string,
   options: CompileOptions = {},
 ): Promise<CompileResult> {
+  reportProgress = options.onDownload
+  try {
+    return await runCompiler(files, mainFile, options)
+  } finally {
+    reportProgress = undefined
+  }
+}
+
+async function runCompiler(
+  files: Record<string, string>,
+  mainFile: string,
+  options: CompileOptions,
+): Promise<CompileResult> {
   const input = files[mainFile] ?? ''
   const additionalFiles = Object.entries(files)
     .filter(([path]) => path !== mainFile)
@@ -95,24 +117,22 @@ export async function compileProject(
     && [...(files[mainFile] ?? '').matchAll(spanishBabel)]
       .some(([, options]) => options.split(',').some(option => option.trim() === 'spanish'))
   ) {
-    const support = await Promise.all(['spanish.ldf', 'romanidx.sty'].map(async file => {
+    spanishSupport ??= Promise.all(['spanish.ldf', 'romanidx.sty'].map(async file => {
       const response = await fetch(`/core/busytex/lang/${file}`)
       if (!response.ok) {
         throw new Error('Falta el soporte de español. Ejecutá npm run preparar:busytex --prefix cliente.')
       }
       return { path: file, content: await response.text() }
-    }))
+    })).catch(error => {
+      spanishSupport = undefined
+      throw error
+    })
+    const support = await spanishSupport
     additionalFiles.push(...support.filter(({ path }) => !files[path]))
   }
 
-  if (isTestClient) {
-    const sources = [{ path: mainFile, contents: input }, ...additionalFiles.map(({ path, content }) => ({
-      path, contents: content,
-    }))]
-    await prepareDownloads(sources, mainFile, options)
-  }
   options.signal?.throwIfAborted()
-  const compiler = await getCompiler()
+  const compiler = await getCompiler(files, mainFile, options)
   options.signal?.throwIfAborted()
   options.onCompilerReady?.()
 
@@ -123,5 +143,11 @@ export async function compileProject(
     bibtex: /\\bibliography\s*\{/.test(files[mainFile] ?? '')
       && Object.keys(files).some(path => path.endsWith('.bib')),
     rerun: true,
+  }).catch(error => {
+    // Un worker que falló al agregar un paquete no se puede reutilizar.
+    runner?.terminate()
+    runner = undefined
+    compilerPromise = null
+    throw error
   })
 }

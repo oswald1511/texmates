@@ -210,7 +210,7 @@ const downloadLabel = computed(() => {
   if (!download) return ''
   if (!download.total) return 'Preparando la descarga de LaTeX…'
   const mib = 1024 * 1024
-  return `Descargando LaTeX: ${(download.loaded / mib).toFixed(1)} de ${(download.total / mib).toFixed(1)} MiB`
+  return `Preparando LaTeX · archivo actual: ${(download.loaded / mib).toFixed(1)} de ${(download.total / mib).toFixed(1)} MiB`
 })
 const compileError = ref<string | null>(null)
 const compileLog = ref<string | null>(null)

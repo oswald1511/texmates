@@ -10,19 +10,37 @@ const wasm = `${base}busytex.wasm`
 const packageData = script => script.replace(/\.js$/, '.data')
 const resources = new Set([wasm, ...catalogs.map(packageData)])
 
-// BusyTeX lee los recursos ya preparados desde disco durante su inicialización.
-self.fetch = async (input, options) => {
+// El mismo worker que compila consume el recurso, incluso sin Cache Storage.
+// Serializar los binarios evita tres descargas grandes en memoria a la vez.
+let queue = Promise.resolve()
+self.fetch = (input, options) => {
   const url = new URL(typeof input === 'string' ? input : input.url ?? input.href, self.location.href)
   if (url.origin === self.location.origin && resources.has(url.pathname)) {
-    const cache = await caches.open(cacheName)
-    const saved = await cache.match(url.href)
-    if (saved) return saved
+    const pending = queue.then(() => loadResource(url.pathname))
+    queue = pending.catch(error => postMessage({ exception: error.message }))
+    return pending
   }
   return fetchFromServer(input, options)
 }
 
-async function saveResource(cache, path, progress) {
-  const saved = await cache.match(path)
+async function loadResource(path) {
+  let cache, saved
+  try {
+    cache = await caches.open(cacheName)
+    saved = await cache.match(path)
+  } catch {
+    // Chrome puede bloquear el almacenamiento en modo privado.
+  }
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await download(cache, saved, path)
+    } catch (error) {
+      if (attempt) throw new Error(`No se pudo cargar ${path.split('/').pop()}: ${error.message}`)
+    }
+  }
+}
+
+async function download(cache, saved, path) {
   const etag = saved?.headers.get('ETag')
   const controller = new AbortController()
   let idleTimer
@@ -38,7 +56,7 @@ async function saveResource(cache, path, progress) {
       headers: etag ? { 'If-None-Match': etag } : {},
       signal: controller.signal,
     })
-    if (response.status === 304 && saved) return
+    if (response.status === 304 && saved) return saved
     if (!response.ok || !response.body) {
       throw new Error(`No se pudo descargar ${path.split('/').pop()} (HTTP ${response.status}).`)
     }
@@ -52,16 +70,30 @@ async function saveResource(cache, path, progress) {
     if (total) headers.set('Content-Length', String(total))
     else headers.delete('Content-Length')
 
-    let loaded = 0
+    let loaded = 0, lastReport = 0
     const stream = response.body.pipeThrough(new TransformStream({
       transform(chunk, output) {
         resetTimer()
         loaded += chunk.byteLength
-        progress(loaded, total)
+        const now = performance.now()
+        if (now - lastReport >= 500 || loaded === total) {
+          lastReport = now
+          postMessage({ print: `Downloading data... (${loaded}/${total})` })
+        }
         output.enqueue(chunk)
       },
     }))
-    await cache.put(path, new Response(stream, { headers }))
+    const blob = await new Response(stream).blob()
+    clearTimeout(idleTimer)
+    if (total && blob.size !== total) throw new Error('La descarga quedó incompleta.')
+    if (cache) {
+      try {
+        await cache.put(path, new Response(blob, { headers }))
+      } catch {
+        // El binario ya está completo. No volver a pedirlo si falla el guardado.
+      }
+    }
+    return new Response(blob, { headers })
   } catch (error) {
     if (controller.signal.aborted) throw controller.signal.reason
     throw error
@@ -77,20 +109,7 @@ async function prepare({ files, mainFile }) {
   const packages = catalogs.filter((script, index) => index === 0 || useAll
     || resolved.some(info => info.used && info.source === script))
 
-  const cache = await caches.open(cacheName)
-  const progress = new Map()
-  let lastReport = 0
-  await Promise.all([wasm, ...packages.map(packageData)].map(path => saveResource(cache, path, (loaded, total) => {
-    progress.set(path, { loaded, total })
-    const now = performance.now()
-    if (now - lastReport < 500) return
-    lastReport = now
-    const downloads = [...progress.values()]
-    postMessage({
-      loaded: downloads.reduce((sum, file) => sum + file.loaded, 0),
-      total: downloads.reduce((sum, file) => sum + file.total, 0),
-    })
-  })))
+  return packages
 }
 
 self.onmessage = async event => {
@@ -99,12 +118,8 @@ self.onmessage = async event => {
     return
   }
   try {
-    await prepare(event.data)
-    postMessage({ ready: true })
+    postMessage({ packages: await prepare(event.data) })
   } catch (error) {
-    const reason = error?.name === 'QuotaExceededError'
-      ? 'El navegador no tiene espacio para guardar los recursos de LaTeX.'
-      : error?.message || 'No se pudieron preparar los recursos de LaTeX.'
-    postMessage({ error: reason })
+    postMessage({ error: error?.message || 'No se pudo leer el catálogo de LaTeX.' })
   }
 }
