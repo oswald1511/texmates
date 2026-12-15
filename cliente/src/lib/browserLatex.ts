@@ -2,6 +2,7 @@ import type { CompileResult } from 'texlyre-busytex'
 import { isTestClient } from './webSocketUrl'
 
 type Compiler = import('texlyre-busytex').PdfLatex
+type ProjectFile = { path: string; content: string | Uint8Array }
 type DownloadProgress = { loaded: number; total: number }
 type CompileOptions = {
   onCompilerReady?: () => void
@@ -12,15 +13,30 @@ type CompileOptions = {
 let compilerPromise: Promise<Compiler> | null = null
 let runner: import('texlyre-busytex').BusyTexRunner | undefined
 let reportProgress: CompileOptions['onDownload']
-let spanishSupport: Promise<{ path: string; content: string }[]> | undefined
+const supportFiles = new Map<string, Promise<Uint8Array>>()
 
-async function getCompiler(files: Record<string, string>, mainFile: string, options: CompileOptions): Promise<Compiler> {
+function loadSupport(resource: string) {
+  const cached = supportFiles.get(resource)
+  if (cached) return cached
+  const request = fetch(`/core/busytex/${resource}`).then(async response => {
+    if (!response.ok) throw new Error(`No se pudo cargar ${resource} (HTTP ${response.status}).`)
+    // El resolver de BusyTeX reconoce los .sty binarios por el nombre del archivo.
+    return new Uint8Array(await response.arrayBuffer())
+  }).catch(error => {
+    supportFiles.delete(resource)
+    throw error
+  })
+  supportFiles.set(resource, request)
+  return request
+}
+
+async function getCompiler(files: ProjectFile[], mainFile: string, options: CompileOptions): Promise<Compiler> {
   if (!compilerPromise) {
     compilerPromise = (async () => {
       // Cargar el motor y sus recursos solo al pulsar Compilar por primera vez.
       const { BusyTexRunner, PdfLatex } = await import('texlyre-busytex')
       const packages = isTestClient
-        ? await resolvePackages(Object.entries(files).map(([path, contents]) => ({ path, contents })), mainFile, options)
+        ? await resolvePackages(files.map(({ path, content }) => ({ path, contents: content })), mainFile, options)
         : ['/core/busytex/texlive-basic.js']
       options.signal?.throwIfAborted()
       runner = new BusyTexRunner({
@@ -54,7 +70,7 @@ async function getCompiler(files: Record<string, string>, mainFile: string, opti
 }
 
 function resolvePackages(
-  files: { path: string; contents: string }[],
+  files: { path: string; contents: string | Uint8Array }[],
   mainFile: string,
   { onDownload, signal }: CompileOptions,
 ) {
@@ -107,47 +123,67 @@ async function runCompiler(
   options: CompileOptions,
 ): Promise<CompileResult> {
   const input = files[mainFile] ?? ''
-  const additionalFiles = Object.entries(files)
+  const additionalFiles: ProjectFile[] = Object.entries(files)
     .filter(([path]) => path !== mainFile)
     .map(([path, content]) => ({ path, content }))
 
-  const spanishBabel = /\\usepackage\s*\[([^\]]*)\]\s*\{babel\}/g
-  if (
-    !files['spanish.ldf']
-    && [...(files[mainFile] ?? '').matchAll(spanishBabel)]
-      .some(([, options]) => options.split(',').some(option => option.trim() === 'spanish'))
-  ) {
-    spanishSupport ??= Promise.all(['spanish.ldf', 'romanidx.sty'].map(async file => {
-      const response = await fetch(`/core/busytex/lang/${file}`)
-      if (!response.ok) {
-        throw new Error('Falta el soporte de español. Ejecutá npm run preparar:busytex --prefix cliente.')
+  const resources = new Set<string>()
+  for (const [, opts = '', names] of input.matchAll(/\\usepackage\s*(?:\[([^\]]*)\])?\s*\{([^}]+)\}/g)) {
+    const packages = names.split(',').map(name => name.trim())
+    if (packages.includes('babel') && opts.split(',').some(option => option.trim() === 'spanish')) {
+      resources.add('lang/spanish.ldf')
+      resources.add('lang/romanidx.sty')
+    }
+    if (packages.includes('booktabs')) resources.add('styles/booktabs.sty')
+    if (packages.includes('fontenc') && opts.split(',').some(option => option.trim() === 'T1')) {
+      resources.add('fonts/cm-super-t1.enc')
+      resources.add('fonts/cm-super-ts1.enc')
+      // Texto, títulos, negritas y cursivas de las clases estándar.
+      for (const face of ['sfrm', 'sfbx', 'sfti']) {
+        for (const size of ['0900', '1000', '1095', '1200', '1440', '1728', '2074']) {
+          resources.add(`fonts/${face}${size}.pfb`)
+        }
       }
-      return { path: file, content: await response.text() }
-    })).catch(error => {
-      spanishSupport = undefined
-      throw error
-    })
-    const support = await spanishSupport
-    additionalFiles.push(...support.filter(({ path }) => !files[path]))
+    }
+    if (packages.includes('xcolor')) {
+      resources.add('styles/xcolor.sty')
+      resources.add('styles/svgnam.def')
+      resources.add('styles/x11nam.def')
+    }
   }
+  await Promise.all([...resources].map(async resource => {
+    const path = resource.split('/')[1]
+    if (!(path in files)) additionalFiles.push({ path, content: await loadSupport(resource) })
+  }))
 
   options.signal?.throwIfAborted()
-  const compiler = await getCompiler(files, mainFile, options)
+  const compiler = await getCompiler([{ path: mainFile, content: input }, ...additionalFiles], mainFile, options)
   options.signal?.throwIfAborted()
   options.onCompilerReady?.()
 
-  return compiler.compile({
+  const compile = () => compiler.compile({
     input,
     mainTexPath: mainFile,
     additionalFiles,
     bibtex: /\\bibliography\s*\{/.test(files[mainFile] ?? '')
       && Object.keys(files).some(path => path.endsWith('.bib')),
     rerun: true,
-  }).catch(error => {
+  })
+  try {
+    let result = await compile()
+    // Las variantes menos frecuentes se cargan solo si pdfTeX las pide.
+    for (let retry = 0; !result.success && retry < 8; retry++) {
+      const font = result.log.match(/\(file (sf[a-z]+\d{4}\.pfb)\): cannot open/i)?.[1]
+      if (!font || additionalFiles.some(file => file.path === font)) break
+      additionalFiles.push({ path: font, content: await loadSupport(`fonts/${font}`) })
+      result = await compile()
+    }
+    return result
+  } catch (error) {
     // Un worker que falló al agregar un paquete no se puede reutilizar.
     runner?.terminate()
     runner = undefined
     compilerPromise = null
     throw error
-  })
+  }
 }

@@ -33,6 +33,11 @@ if (-not (Test-Path (Join-Path $root 'cliente/public/core/busytex/busytex_worker
     -not (Test-Path (Join-Path $root 'cliente/public/core/busytex/lang/spanish.ldf'))) {
     throw 'Faltan recursos de BusyTeX. Ejecuta npm run preparar:busytex --prefix cliente.'
 }
+foreach ($file in 'styles/booktabs.sty', 'styles/xcolor.sty', 'styles/svgnam.def', 'styles/x11nam.def', 'fonts/cm-super-t1.enc', 'fonts/sfrm1200.pfb') {
+    if (-not (Test-Path (Join-Path $root "cliente/public/core/busytex/$file"))) {
+        throw "Falta $file. Ejecuta npm run preparar:soporte --prefix cliente."
+    }
+}
 
 $npm = (Get-Command npm.cmd -ErrorAction Stop).Source
 $previousMode = $env:TEXMATES_LOCAL_TEST

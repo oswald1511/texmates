@@ -10,6 +10,21 @@ const wasm = `${base}busytex.wasm`
 const packageData = script => script.replace(/\.js$/, '.data')
 const resources = new Set([wasm, ...catalogs.map(packageData)])
 
+// El resolver de BusyTeX divide por coma sin quitar espacios. Usar una copia
+// solo para la detección, tanto al precargar como al resolver cada compilación.
+const resolvePackages = BusytexDataPackageResolver.prototype.resolve
+BusytexDataPackageResolver.prototype.resolve = function (files, mainFile, ...args) {
+  const sources = files.map(file => {
+    if (file.path !== mainFile || typeof file.contents !== 'string') return file
+    const contents = file.contents.replace(
+      /(\\usepackage(?:\[[^\]\n]*\])?\{)([^}\n]+)\}/g,
+      (_, start, names) => `${start}${names.split(',').map(name => name.trim()).join(',')}}`,
+    )
+    return { ...file, contents }
+  })
+  return resolvePackages.call(this, sources, mainFile, ...args)
+}
+
 // El mismo worker que compila consume el recurso, incluso sin Cache Storage.
 // Serializar los binarios evita tres descargas grandes en memoria a la vez.
 let queue = Promise.resolve()
