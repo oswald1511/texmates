@@ -3,7 +3,7 @@ import { ref, onMounted, onUnmounted, computed, defineAsyncComponent } from 'vue
 import { EditorView, basicSetup } from 'codemirror'
 import { oneDark } from '@codemirror/theme-one-dark'
 import { latex } from 'codemirror-lang-latex'
-import { indentWithTab } from '@codemirror/commands'
+import { indentWithTab, insertNewlineKeepIndent } from '@codemirror/commands'
 import { keymap } from '@codemirror/view'
 import { EditorState } from '@codemirror/state'
 import { Decoration, WidgetType } from '@codemirror/view'
@@ -720,6 +720,11 @@ function deleteFile(name: string) {
 // Crear un estado inicial del editor
 function createInitialState(text: string, extensions: any[] = []): EditorState {
   const defaultExtensions = [
+    EditorView.lineWrapping,
+    keymap.of([{
+      key: 'Enter',
+      run: editor => !editor.state.readOnly && insertNewlineKeepIndent(editor),
+    }]),
     basicSetup,
     oneDark,
     // El cierre automático de entornos agrega \end{...} al editar \begin{...}.
@@ -1078,12 +1083,15 @@ onMounted(() => {
           class="btn btn-small btn-secondary"
           type="button"
           :aria-label="filesSidebarCollapsed ? 'Mostrar archivos' : 'Ocultar archivos'"
+          :title="filesSidebarCollapsed ? 'Mostrar archivos' : 'Ocultar archivos'"
           :aria-expanded="!filesSidebarCollapsed"
           aria-controls="files-sidebar"
           @click="filesSidebarCollapsed = !filesSidebarCollapsed"
         >
           <svg class="files-toggle-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path d="M3 6.5a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+            <rect x="2" y="3" width="20" height="18" rx="3" />
+            <path d="M9 3v18" />
+            <path :d="filesSidebarCollapsed ? 'M14 9l3 3-3 3' : 'M17 9l-3 3 3 3'" />
           </svg>
         </button>
         <span class="doc-id">Documento: {{ docId }}</span>
@@ -1333,8 +1341,8 @@ onMounted(() => {
 }
 
 .files-toggle-icon {
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   stroke: currentColor;
   stroke-width: 1.7;
   stroke-linecap: round;
@@ -1641,6 +1649,8 @@ onMounted(() => {
 }
 
 .editor-container :deep(.cm-content) {
+  min-width: 0;
+  box-sizing: border-box;
   padding: 12px 16px !important;
   caret-color: var(--text-h) !important;
   text-align: left !important;
