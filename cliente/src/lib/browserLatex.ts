@@ -11,6 +11,7 @@ type CompileOptions = {
 }
 
 let compilerPromise: Promise<Compiler> | null = null
+let compact = isTestClient
 let runner: import('texlyre-busytex').BusyTexRunner | undefined
 let reportProgress: CompileOptions['onDownload']
 const supportFiles = new Map<string, Promise<Uint8Array>>()
@@ -35,9 +36,13 @@ async function getCompiler(files: ProjectFile[], mainFile: string, options: Comp
     compilerPromise = (async () => {
       // Cargar el motor y sus recursos solo al pulsar Compilar por primera vez.
       const { BusyTexRunner, PdfLatex } = await import('texlyre-busytex')
-      const packages = isTestClient
-        ? await resolvePackages(files.map(({ path, content }) => ({ path, contents: content })), mainFile, options)
-        : ['/core/busytex/texlive-basic.js']
+      const pdfPackage = ['/core/busytex/texlive-pdf.js']
+      let packages = pdfPackage
+      if (!compact) {
+        packages = isTestClient
+          ? await resolvePackages(files.map(({ path, content }) => ({ path, contents: content })), mainFile, options)
+          : ['/core/busytex/texlive-basic.js']
+      }
       options.signal?.throwIfAborted()
       runner = new BusyTexRunner({
         busytexBasePath: '/core/busytex',
@@ -45,7 +50,7 @@ async function getCompiler(files: ProjectFile[], mainFile: string, options: Comp
         onDownloadProgress: ({ loaded, total }) => {
           if (total > 1) reportProgress?.({ loaded, total })
         },
-        catalogDataPackages: [
+        catalogDataPackages: compact ? pdfPackage : [
           '/core/busytex/texlive-basic.js',
           '/core/busytex/texlive-recommended.js',
         ],
@@ -177,6 +182,16 @@ async function runCompiler(
       if (!font || additionalFiles.some(file => file.path === font)) break
       additionalFiles.push({ path: font, content: await loadSupport(`fonts/${font}`) })
       result = await compile()
+    }
+    // Si faltan archivos, reintentar una sola vez con los catálogos completos.
+    // Los errores de sintaxis de LaTeX no deben provocar otra descarga.
+    if (compact && !result.success && /File [`'][^'\n]+['`] not found|cannot open (?:type 1 font|encoding) file|Font .*? not loadable/i.test(result.log)) {
+      options.signal?.throwIfAborted()
+      runner?.terminate()
+      runner = undefined
+      compilerPromise = null
+      compact = false
+      return runCompiler(files, mainFile, options)
     }
     return result
   } catch (error) {

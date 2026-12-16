@@ -50,6 +50,12 @@ Name: "{autodesktop}\Iniciar Texmates"; Filename: "{app}\Iniciar Texmates.bat"; 
 Filename: "{app}\Instalar.bat"; WorkingDir: "{app}"; StatusMsg: "Configurando Tailscale en la consola de Texmates…"; Flags: shellexec waituntilterminated skipifsilent
 
 [UninstallDelete]
+Type: files; Name: "{app}\cliente\dist-prueba-enlaces-4176\assets\*.br"
+Type: files; Name: "{app}\cliente\dist-prueba-enlaces-4176\core\busytex\busytex.js.br"
+Type: files; Name: "{app}\cliente\dist-prueba-enlaces-4176\core\busytex\texlive-pdf.js.br"
+Type: files; Name: "{app}\cliente\dist-prueba-enlaces-4176\core\busytex\texlive-pdf.data.br"
+Type: files; Name: "{app}\cliente\dist-prueba-enlaces-4176\core\busytex\texlive-basic.js.br"
+Type: files; Name: "{app}\cliente\dist-prueba-enlaces-4176\core\busytex\texlive-recommended.js.br"
 Type: files; Name: "{app}\cliente\dist-prueba-enlaces-4176\core\busytex\busytex.wasm.br"
 Type: files; Name: "{app}\cliente\dist-prueba-enlaces-4176\core\busytex\texlive-basic.data.br"
 Type: files; Name: "{app}\cliente\dist-prueba-enlaces-4176\core\busytex\texlive-recommended.data.br"

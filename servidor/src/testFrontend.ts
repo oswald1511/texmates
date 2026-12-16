@@ -21,7 +21,10 @@ const contentTypes: Record<string, string> = {
 type Representation = { path: string; size: number; etag: string }
 type Asset = Representation & { brotli?: Representation }
 const busyTeXPath = '/core/busytex/'
-const compressedFiles = ['busytex.wasm', 'texlive-basic.data', 'texlive-recommended.data']
+const compressedFiles = [
+  'busytex.wasm', 'busytex.js', 'texlive-pdf.data', 'texlive-pdf.js',
+  'texlive-basic.data', 'texlive-basic.js', 'texlive-recommended.data', 'texlive-recommended.js',
+]
 
 async function indexAssets(directory: string, assets: Map<string, Asset>, prefix = '') {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
@@ -82,6 +85,9 @@ export async function createTestFrontend(directory: string, hasSession: (request
     if (!asset) throw new Error(`Falta el recurso de BusyTeX ${name}`)
     return compress(asset)
   }))
+  await Promise.all([...assets.entries()]
+    .filter(([url, asset]) => url.startsWith('/assets/') && asset.size > 32_768 && /\.(m?js|wasm)$/.test(url))
+    .map(([, asset]) => compress(asset)))
 
   return async (request: IncomingMessage, response: ServerResponse) => {
     if (request.method !== 'GET' && request.method !== 'HEAD') return false

@@ -8,7 +8,7 @@ const base = '/core/busytex/'
 const catalogs = [`${base}texlive-basic.js`, `${base}texlive-recommended.js`]
 const wasm = `${base}busytex.wasm`
 const packageData = script => script.replace(/\.js$/, '.data')
-const resources = new Set([wasm, ...catalogs.map(packageData)])
+const resources = new Set([wasm, `${base}texlive-pdf.data`, ...catalogs.map(packageData)])
 
 // El resolver de BusyTeX divide por coma sin quitar espacios. Usar una copia
 // solo para la detección, tanto al precargar como al resolver cada compilación.
