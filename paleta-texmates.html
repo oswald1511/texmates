@@ -55,7 +55,8 @@
     .home { padding:56px 8%; min-height:470px; display:grid; grid-template-columns:1fr 1fr; gap:8%; align-items:center;
       background:linear-gradient(90deg,var(--borde) 1px,transparent 1px),linear-gradient(var(--borde) 1px,transparent 1px);
       background-size:64px 64px }
-    .brand { font-size: 15px; font-weight: 750; letter-spacing: -.03em; }
+    .home-logo { display:block; width:116px; height:auto; margin-bottom:20px }
+    .claro .home-logo { background:#121925; padding:10px; border-radius:16px }
     .home-main { max-width: 420px; }
     .home-main .kicker { color: var(--secundario); font-size: 12px; }
     .home-main h3 { font-size:clamp(36px,5vw,68px); line-height: 1.02; letter-spacing: -.045em; margin: 16px 0; }
@@ -63,55 +64,57 @@
     .primary { border: 1px solid var(--acento); border-radius: 8px; color: white; background: var(--acento); font-weight: 650; padding: 10px 16px; }
     .secondary { border: 1px solid var(--borde); border-radius: 8px; color: var(--texto); background: var(--panel-alto); padding: 9px 13px; }
     .editor { min-height: 450px; background: var(--fondo); }
-    .toolbar { min-height: 60px; display: flex; flex-wrap:wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 14px; background: var(--panel); border-bottom: 1px solid var(--borde); font-size: 12px; }
-    .toolbar .left, .toolbar .right { display: flex; align-items: center; gap: 8px; }
-    .toolbar button { font-size: 12px; }
+    .toolbar { display:flex; justify-content:space-between; align-items:center; gap:16px; padding:8px 14px; background:var(--panel); border-bottom:1px solid var(--borde) }
+    .toolbar .left,.toolbar .center { display:flex; align-items:center; gap:12px }
+    .toolbar .center { flex:1; justify-content:center }
+    .center button { font-size:14px; font-weight:500; padding:8px 16px }
     .toolbar .primary { background:var(--ambar); border-color:var(--ambar); color:#121925 }
-    .toolbar .files-toggle { width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; padding: 0; }
-    .files-toggle svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-    .share svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; vertical-align: -2px; margin-right: 5px; }
-    .presence { display: flex; align-items: center; gap: 4px; margin-left: 4px; }
-    .presence-avatar { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; flex: none; border-radius: 50%; border: 2px solid var(--panel); background:var(--acento); color: #fff; font-size: 10px; font-weight: 700; letter-spacing: .02em; }
-    .presence-avatar + span { margin-left:-10px; background:#087f67 }
-    .presence-avatar:last-child { background:#b45412 }
-    .panels { display: grid; grid-template-columns: 208px minmax(0, 1.1fr) minmax(0, 1fr); min-height: 440px; }
-    .panels.sin-archivos { grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) }
-    .panels.sin-pdf { grid-template-columns:208px minmax(0,1fr) }
+    .left button { width:34px; height:34px; display:inline-flex; align-items:center; justify-content:center; padding:0 }
+    .left .share,.bar button,.panel-head button,.switch button { width:auto; height:auto; padding:4px 10px; gap:5px; font-size:12px }
+    .left svg,.explorer svg,.pdf-toolbar svg { width:16px; display:block; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; flex:none }
+    .files-toggle svg { width:20px }
+    .left [data-open] svg { width:18px; stroke-width:1.8 }
+    .presence { display:flex; align-items:center; gap:4px }
+    .presence-avatar { display:flex; align-items:center; justify-content:center; width:27px; height:27px; border-radius:50%; border:2px solid var(--panel); background:#087f67; color:white; font-size:10px; font-weight:700; box-sizing:content-box }
+    .presence-avatar + span { background:#b45412 }
+    .presence button { background:var(--acento); border-color:var(--texto); padding:0; margin-left:8px }
+    .panels { --width:220px; display:grid; grid-template-columns:var(--width) minmax(0,1fr) minmax(0,1fr); min-height:440px; column-gap:8px }
+    .panels.sin-archivos { grid-template-columns:repeat(2,minmax(0,1fr)) }
+    .panels.sin-pdf { grid-template-columns:var(--width) minmax(0,1fr) }
     .panels.sin-archivos.sin-pdf { grid-template-columns:1fr }
     .panels > div + div { border-left: 1px solid var(--borde); }
-    .panel-head { padding: 12px; background: var(--panel); border-bottom: 1px solid var(--borde); font-size: 12px; font-weight: 600; }
-    .files-head { height: 42px; display: flex; align-items: center; justify-content: space-between; padding: 4px 10px; }
-    .files-head button { width: 28px; height: 28px; display: inline-flex; justify-content: center; align-items: center; padding: 0; font-size: 19px; line-height: 1; }
-    .file-tree { padding: 10px 7px; font-size: 11px; }
-    .tree-level { margin-left: 12px; padding-left: 8px; border-left: 1px solid var(--borde); }
-    .tree-row { min-width: 0; display: flex; align-items: center; gap: 5px; padding: 7px 6px; border-radius: 5px; color: var(--secundario); white-space: nowrap; }
-    .tree-row { width:100%; border:0; background:transparent; cursor:pointer; font-size:12px }
-    .tree-row:hover { background:var(--panel-alto) }
-    .tree-row.selected { background:var(--seleccion); color:var(--violeta); font-weight:600 }
-    .tree-row.folder { color: var(--texto); }
-    .tree-caret { color: var(--secundario); width: 9px; flex: none; font-size: 10px; }
-    .tree-icon { color:var(--violeta); flex: none; }
-    .tree-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-    .code { padding: 18px 12px; font: 14px/1.9 Consolas, monospace; white-space:pre; overflow:auto; flex:1; min-height:276px }
-    .line { color:var(--secundario); user-select:none; display:inline-block; width:3ch }
+    .panel-head { display:flex; align-items:center; padding:8px 12px; background:var(--panel); border-bottom:1px solid var(--borde); font-size:13px; font-weight:500 }
+    .explorer,.source { border-right:1px solid var(--borde) }
+    .explorer { color:var(--secundario); font-size:13px; min-width:0 }
+    .files-head,.tree-row,.name { display:flex; align-items:center }
+    .files-head { padding:6px; border-bottom:1px solid var(--borde); background:var(--panel) }
+    .files-head strong,.name { flex:1; min-width:0 }
+    .files-head strong,.tree-name { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+    .explorer button { border:0; background:none; color:inherit; font:inherit; cursor:pointer; padding:6px; border-radius:5px }
+    .explorer button:hover,.tree-row:hover { background:var(--panel-alto) }
+    .file-tree { overflow:auto; padding:6px 3px }
+    .tree-row { border-radius:5px; padding-left:5px }
+    .guide { align-self:stretch; flex:0 0 18px; background:linear-gradient(var(--borde),var(--borde)) 12px 0/1px 100% no-repeat }
+    .explorer .name { gap:5px; text-align:left; padding-block:8px }
+    .name > svg { color:var(--violeta) }
+    .tree-row.selected { background:var(--seleccion); color:var(--violeta) }
+    .folder .name { color:var(--texto) }
+    .tree-caret { color:var(--secundario); flex:0 0 12px }
+    .tree-caret svg { width:12px }
+    .name[aria-expanded=true] .tree-caret svg { transform:rotate(90deg) }
+    .name[aria-expanded=true] .closed,.name[aria-expanded=false] .opened { display:none }
+    .code { padding:4px 0; font:16px/1.4 Consolas,monospace; white-space:pre; overflow:auto; flex:1; min-height:276px; background:linear-gradient(90deg,var(--panel) 46px,transparent 46px) }
+    .line { color:var(--secundario); text-align:right; padding-right:18px; margin-right:14px; user-select:none; display:inline-block; width:46px }
     .command { color:var(--violeta) }
     .brace { color:var(--miel) }
-     .pdf-toolbar { height: 42px; display: flex; align-items: center; justify-content: flex-start; gap: 5px; padding: 5px 8px; background: var(--panel); border-bottom: 1px solid var(--borde); }
-    .pdf-toolbar button { height: 28px; border: 1px solid var(--borde); border-radius: 6px; background: var(--panel-alto); color: var(--texto); font-size: 11px; }
-    .pdf-toolbar svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-    .zoom-control { display: inline-flex; align-items: center; height: 28px; border: 1px solid var(--borde); border-radius: 6px; background: var(--panel-alto); font-variant-numeric: tabular-nums; }
-    .pdf-toolbar .zoom-control button { width: 26px; height: 26px; border: 0; border-radius: 0; background: none; font-size: 16px; line-height: 1; padding: 0; }
-    .zoom-control button:first-child { border-right: 1px solid var(--borde); }
-    .zoom-control button:last-child { border-left: 1px solid var(--borde); }
-    .zoom-value { min-width: 44px; text-align: center; white-space: nowrap; font-size: 11px; }
-     .pdf-page-control { display: inline-flex; align-items: center; height: 28px; font-size: 11px; font-variant-numeric: tabular-nums; }
-     .pdf-page-number { min-width: 34px; padding: 0 5px; text-align: center; white-space: nowrap; background:var(--panel-alto); border: 1px solid var(--borde); border-radius: 3px; line-height: 25px; }
-     .pdf-page-total { color: var(--secundario); margin-left: 2px; }
-     .pdf-page-arrows { display: inline-flex; gap: 2px; order: -1; }
-     .pdf-toolbar .pdf-page-arrows button { width: 20px; height: 28px; border: 0; border-radius: 3px; background: transparent; color: var(--texto); font-size: 17px; line-height: 20px; padding: 0; }
-     .pdf-toolbar .pdf-page-arrows button:hover { background: var(--panel-alto); }
-     .pdf-divider { height: 24px; width: 1px; margin: 0 3px; background: var(--borde); }
-    .pdf-toolbar .download-button { display: inline-flex; align-items: center; justify-content: center; width: 30px; padding: 0; }
+    .pdf-toolbar { display:flex; align-items:center; flex-wrap:wrap; gap:4px; padding:5px; background:var(--panel); font-size:12px }
+    .pdf-toolbar button,.pdf-toolbar input { display:grid; place-items:center; min-width:26px; min-height:28px; padding:0 5px; border:1px solid var(--borde); border-radius:4px; background:var(--panel-alto); color:inherit; font:inherit }
+    .pdf-toolbar svg { stroke-width:2 }
+    .pdf-toolbar button:disabled { opacity:.5 }
+    .pdf-toolbar input { width:3.25em; margin:0; text-align:center; appearance:textfield }
+    .pdf-toolbar input::-webkit-inner-spin-button { appearance:none }
+    .pdf-page-control,.pdf-page-arrows,.zoom-control { display:contents }
+    .pdf-divider { height:20px; width:1px; background:var(--borde) }
     .paper-wrap { padding: 20px 16px; background:var(--panel-alto); height:420px; overflow:auto }
     .paper { width:278px; min-height:380px; margin:auto; padding:38px 28px; background:#fff; color:#121925; box-shadow:0 4px 15px #0002; font:12px/1.5 Georgia,serif }
     .paper strong { display: block; text-align: center; font-size: 16px; margin-bottom: 16px; }
@@ -140,7 +143,14 @@
     .cursor::after { content:"María"; position:absolute; bottom:100%; left:-2px; background:var(--ok); color:var(--fondo); padding:2px 5px; font:600 10px system-ui; border-radius:4px 4px 4px 0 }
     .status { color:var(--ok) }
     .alert { color:var(--error)!important }
-    .pdf-toolbar .download-button { margin-left:auto }
+    .switch { display:none }
+    #filename { flex:1; overflow:hidden; text-overflow:ellipsis; margin-right:6px }
+    .bar { justify-content:flex-start; padding:6px }
+    .bar button { background:var(--panel-alto); color:var(--texto) }
+    .bar button[aria-pressed=true] { background:var(--fondo); color:var(--violeta) }
+    .options { position:fixed; margin:0; background:var(--panel); color:var(--texto); border:1px solid var(--borde); border-radius:9px; padding:5px; box-shadow:0 6px 26px #0006 }
+    .options button { display:block; width:100%; text-align:left; border:0; background:none; padding:8px 12px; font-size:13px }
+    .options button:hover { background:var(--panel-alto) }
     .paper svg { width:100%; margin-top:18px }
     .paper small { display:block; text-align:center }
     .muted,dialog p { color:var(--secundario); line-height:1.6 }
@@ -155,29 +165,39 @@
     #title { max-width:240px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
     @media (max-width: 1000px) {
       .swatches { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-      .panels,.panels.sin-pdf { grid-template-columns:194px minmax(0,1fr) }
-      .panels.sin-archivos { grid-template-columns:1fr }
-      .panels > .preview-panel { grid-column:1/-1; border-left:0; border-top:1px solid var(--borde) }
+      .panels { --width:clamp(140px,22vw,220px) }
       .home { grid-template-columns:1fr; gap:24px; padding:32px }
       .home > * { width:100%; max-width:460px; margin:auto }
+    }
+    @media (max-width: 820px) {
+      .toolbar { flex-wrap:wrap; gap:8px }
+      .toolbar .center { order:3; flex:1 0 100%; margin-top:8px }
+    }
+    @media (max-width: 760px) {
+      .switch { display:flex; justify-content:center; gap:8px; padding:6px; background:var(--panel); border-bottom:1px solid var(--borde) }
+      .panels { grid-template-columns:var(--width) minmax(0,1fr) }
+      .panels.sin-archivos { grid-template-columns:minmax(0,1fr) }
+      .panels:not(.mobile-pdf) .preview-panel,.mobile-pdf .source { display:none }
     }
     @media (max-width: 600px) {
       .page { padding: 24px 16px 50px; }
       .swatches { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .toolbar { height: auto; min-height: 55px; flex-wrap: wrap; padding: 9px 12px; }
-      .toolbar .right { flex-wrap: wrap; justify-content: flex-end; }
-      .panels,.panels.sin-pdf { grid-template-columns:minmax(0,1fr) }
-      .file-tree { max-height:150px; overflow:auto }
+      .toolbar { padding:8px }
+      .toolbar .left { gap:5px }
+      .center button { padding:8px 10px }
+      .panels { --width:clamp(112px,33vw,170px) }
+      .files-head { flex-wrap:wrap }
+      .files-head strong { flex-basis:100% }
       .home { padding:22px 14px }
       .card { padding:16px }
-      .toolbar .right { justify-content:flex-start }
       .code { font-size:12px }
       .pdf-toolbar { flex-wrap:wrap; height:auto }
       .paper-wrap { padding:12px 4px }
       #notice { margin:0 }
-      .file-tree { padding-inline: 3px; }
-      .tree-level { margin-left: 7px; padding-left: 4px; }
-      .tree-row { padding-inline: 3px; }
+      .explorer button { padding-inline:2px }
+      .guide { flex-basis:8px; background-position:4px 0 }
+      .tree-row { padding-left:0 }
+      .explorer .name { gap:2px }
     }
   </style>
 </head>
@@ -198,6 +218,7 @@
       <section id="inicio" hidden>
         <div class="mock home">
           <div class="home-main">
+            <img class="home-logo" src="texmates-paleta.webp" alt="Texmates" width="512" height="480">
             <div class="kicker">ESCRIBÍ EN COMPAÑÍA</div>
             <h3>Una idea,<br><span style="color:var(--violeta)">muchas manos.</span></h3>
             <p>Documentos LaTeX para crear y editar con tus compañeros en tiempo real.</p>
@@ -213,62 +234,58 @@
       <section id="editor">
         <div class="mock editor">
           <div class="toolbar">
-            <div class="left"><button class="secondary files-toggle" type="button" aria-label="Ocultar archivos" title="Ocultar archivos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5a2 2 0 0 1 2-2h5l2 2H19a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></button></div>
-            <strong id="title">Física I · Oscilaciones</strong>
-            <div class="right">
-              <button class="secondary" data-open="history">Historial</button>
-              <button class="secondary share" type="button" title="En la app copiaría el enlace del documento"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>Compartir</button>
+            <div class="left">
+              <button class="secondary files-toggle" aria-label="Ocultar archivos" title="Ocultar archivos"><svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="18" rx="3"/><path d="M9 3v18"/><path d="M17 9l-3 3 3 3"/></svg></button>
+              <button class="secondary" data-open="history" aria-label="Historial" title="Historial de versiones"><svg viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8M12 7v5l4 2"/></svg></button>
+              <button class="secondary share">Compartir<svg viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"/></svg></button>
+            </div>
+            <div class="center">
               <button class="primary">Compilar PDF</button>
-              <button class="secondary" id="preview">Ocultar PDF</button>
+              <button class="secondary" id="preview">Ocultar Preview</button>
+            </div>
               <div class="presence" role="group" aria-label="Participantes">
-                <span class="presence-avatar" role="img" aria-label="Oswaldo" title="Oswaldo">OS</span>
                 <span class="presence-avatar" role="img" aria-label="María" title="María">MA</span>
                 <span class="presence-avatar" role="img" aria-label="Lucas" title="Lucas">LU</span>
+                <button class="presence-avatar" data-open="profile" aria-label="Editar perfil" title="Oswaldo">OS</button>
               </div>
-            </div>
           </div>
+          <div class="switch"><button class="primary">Código</button><button class="secondary">PDF</button></div>
           <div class="panels">
-            <div>
-              <div class="panel-head files-head">Archivos<button class="secondary" data-open="newFile" type="button" aria-label="Agregar archivo" title="Agregar archivo">+</button></div>
-              <div class="file-tree">
-                <div class="tree-row selected"><span class="tree-caret"></span><span class="tree-icon">▤</span><span class="tree-name">main.tex</span></div>
-                <div class="tree-row folder"><span class="tree-caret">⌄</span><span class="tree-icon">▱</span><span class="tree-name">capítulos</span></div>
-                <div class="tree-level">
-                  <div class="tree-row"><span class="tree-caret"></span><span class="tree-icon">▤</span><span class="tree-name">introducción.tex</span></div>
-                  <div class="tree-row"><span class="tree-caret"></span><span class="tree-icon">▤</span><span class="tree-name">método.tex</span></div>
-                  <div class="tree-row folder"><span class="tree-caret">⌄</span><span class="tree-icon">▱</span><span class="tree-name">figuras</span></div>
-                  <div class="tree-level">
-                    <div class="tree-row"><span class="tree-caret"></span><span class="tree-icon">▧</span><span class="tree-name">diagrama.png</span></div>
-                  </div>
-                </div>
-                <div class="tree-row"><span class="tree-caret"></span><span class="tree-icon">▤</span><span class="tree-name">referencias.bib</span></div>
+            <div class="explorer">
+              <div class="files-head">
+                <strong>Archivos</strong>
+                <button id="addFile" title="Nuevo archivo" aria-label="Nuevo archivo"><svg viewBox="0 0 24 24"><path d="M13 21H4V3h10l5 5v5M14 3v6h5M18 14v8m-4-4h8"/></svg></button>
+                <button id="addFolder" title="Nueva carpeta" aria-label="Nueva carpeta"><svg viewBox="0 0 24 24"><path d="M12 20H2V5h8l2 3h10v5m-4 1v8m-4-4h8"/></svg></button>
+                <button data-open="upload" title="Subir archivos" aria-label="Subir archivos"><svg viewBox="0 0 24 24"><path d="M12 16V3m-6 6 6-6 6 6M3 15v6h18v-6"/></svg></button>
               </div>
+              <div class="file-tree"></div>
             </div>
             <div class="source">
-              <div class="panel-head" id="filename">main.tex</div>
+              <div class="panel-head"><span id="filename"><span id="title">Física I · Oscilaciones</span> · <span id="active">main.tex</span></span><button class="secondary" data-open="projectInfo" aria-label="Eliminar proyecto" title="Eliminar proyecto">⋯</button></div>
               <div class="code" tabindex="0" aria-label="Código LaTeX de ejemplo"></div>
-              <div class="bar"><span id="status" class="status" role="status">✓ PDF generado</span>
-                <button id="errors">Simular error</button><button id="log">Log completo</button>
+              <div class="bar">
+                <button id="errors">Errores (0)</button><button id="log">Log completo</button>
               </div>
               <pre id="report" hidden></pre>
             </div>
             <div class="preview-panel">
+              <div class="panel-head">Vista Previa PDF</div>
               <div class="pdf-toolbar" aria-label="Controles de vista previa PDF">
                  <div class="pdf-page-control" aria-label="Hoja 1 de 3">
                    <span class="pdf-page-arrows">
-                     <button type="button" aria-label="Hoja anterior" title="Hoja anterior">⌃</button>
-                     <button type="button" aria-label="Hoja siguiente" title="Hoja siguiente">⌄</button>
+                     <button aria-label="Página anterior" title="Página anterior"><svg viewBox="0 0 24 24"><path d="m5 15 7-7 7 7"/></svg></button>
+                     <button aria-label="Página siguiente" title="Página siguiente"><svg viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></svg></button>
                    </span>
-                   <span class="pdf-page-number">1 <span class="pdf-page-total">/ 3</span></span>
+                   <input class="pdf-page-number" type="number" aria-label="Página actual" value="1" min="1" max="3"><span>/ 3</span>
                  </div>
                  <span class="pdf-divider" aria-hidden="true"></span>
                  <div class="zoom-control" role="group" aria-label="Zoom">
                    <button type="button" aria-label="Reducir zoom" title="Reducir zoom">−</button>
-                   <span class="zoom-value">115%</span>
                    <button type="button" aria-label="Aumentar zoom" title="Aumentar zoom">+</button>
+                   <span class="zoom-value">115%</span>
                  </div>
                  <button class="download-button" type="button" aria-label="Descargar PDF" title="Descargar PDF">
-                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M4 17v3h16v-3"/></svg>
+                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
                  </button>
               </div>
               <div class="paper-wrap"><div class="paper">
@@ -323,6 +340,15 @@
     <p class="muted">Enlace de ejemplo · No da acceso a ningún proyecto.</p>
     <button class="primary" id="copyLink">Copiar enlace de ejemplo</button>
   </dialog>
+  <div class="options" popover></div>
+  <dialog id="projectInfo"><button class="close" aria-label="Cerrar">×</button>
+    <h2>Eliminar proyecto</h2><p>En esta demo solo podés restablecer el ejemplo.</p>
+    <button class="secondary" onclick="location.reload()">Restablecer demo</button>
+  </dialog>
+  <dialog id="upload"><button class="close" aria-label="Cerrar">×</button>
+    <h2>Subir archivos</h2><p>Probá la vista de archivos con una imagen de ejemplo. Todo queda en esta página.</p>
+    <button class="primary">Agregar gráfico.png</button>
+  </dialog>
   <dialog id="newFile"><button class="close" aria-label="Cerrar">×</button>
     <form><h2>Nuevo archivo</h2><label>Nombre<input placeholder="resultados.tex" required maxlength="40" pattern="[^/]+"></label>
       <button class="primary">Crear archivo</button></form>
@@ -364,7 +390,7 @@
       notice('')
     }
     all('[data-view]').forEach(button => button.onclick = () => show(button.dataset.view))
-    const avatar = $('.presence-avatar')
+    const avatar = $('button.presence-avatar')
     let profileColor = '#5549e8'
     const colors = { Índigo:profileColor, Verde:'#087f67', Rosa:'#c03862', Azul:'#3465c5', Naranja:'#b45412' }
     function pick(color) {
@@ -406,7 +432,7 @@
       const name = $('#person').value.trim()
       if (!name) return $('#person').focus()
       avatar.title = name
-      avatar.setAttribute('aria-label',name)
+      avatar.setAttribute('aria-label',name + ' · Editar perfil')
       avatar.textContent = name.slice(0,2).toUpperCase()
       profileColor = $('.colors [aria-pressed=true]').value
       avatar.style.background = profileColor
@@ -414,7 +440,24 @@
       $('#profile').close()
       show('editor')
     }
-    $('.share').onclick = () => openDialog('sharing')
+    function menu(anchor,actions) {
+      const box = $('.options')
+      box.replaceChildren()
+      for (const [label,action] of Object.entries(actions)) {
+        const button = document.createElement('button')
+        button.textContent = label
+        button.onclick = () => { box.hidePopover(); action() }
+        box.append(button)
+      }
+      const pos = anchor.getBoundingClientRect()
+      box.showPopover()
+      box.style.left = Math.min(pos.left,innerWidth-box.offsetWidth-6)+'px'
+      box.style.top = Math.min(pos.bottom+4,innerHeight-box.offsetHeight-6)+'px'
+    }
+    $('.share').onclick = event => menu(event.currentTarget,{
+      'Copiar enlace de edición':()=>copy('https://texmates.example/editar'),
+      'Copiar enlace de solo lectura':()=>copy('https://texmates.example/lectura')
+    })
     $('#copyLink').onclick = () => {
       $('#sharing').close()
       copy('https://texmates.example/' + ($('#sharing select').selectedIndex ? 'lectura' : 'editar'))
@@ -441,10 +484,10 @@
     function selectFile(row, error = false) {
       const name = row.querySelector('.tree-name').textContent
       all('.tree-row').forEach(item => item.classList.toggle('selected',item === row))
-      $('#filename').textContent = name
+      $('#active').textContent = name
       const code = $('.code')
       code.replaceChildren()
-      if (name === 'diagrama.png') {
+      if (row.dataset.kind === 'image') {
         code.append(chart.cloneNode(true))
         return
       }
@@ -466,26 +509,92 @@
         code.append(div)
       })
     }
-    function bindRow(row) {
-      row.tabIndex = 0
-      row.setAttribute('role','button')
-      row.onkeydown = event => {
-        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); row.click() }
-      }
-      if (row.classList.contains('folder')) {
-        row.setAttribute('aria-expanded','true')
-        row.onclick = () => {
-          const children = row.nextElementSibling
-          children.hidden = !children.hidden
-          row.setAttribute('aria-expanded',!children.hidden)
-          row.querySelector('.tree-caret').textContent = children.hidden ? '›' : '⌄'
-        }
-      } else row.onclick = () => selectFile(row)
-    }
     const chart = $('.paper svg').cloneNode(true)
-    const main = $('.tree-row')
-    all('.tree-row').forEach(bindRow)
+    const icons = {
+      text:'<path d="M5 2h9l5 5v15H5ZM14 2v6h5M8 12h8m-8 4h6"/>',
+      image:'<rect x="2.5" y="3.5" width="19" height="17" rx="2.5"/><circle cx="8" cy="9" r="1.7"/><path d="m3 18 5-5 3 3 5-6 5 6"/>',
+      folder:'<path class="closed" d="M2 6a2 2 0 0 1 2-2h6l2 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2Z"/><path class="opened" d="M2 19V6a2 2 0 0 1 2-2h6l2 3h7a2 2 0 0 1 2 2v2M2 19l3-8h18l-3 9H3Z"/>'
+    }
+    function addRow(path,kind='text',parent=$('.file-tree')) {
+      const name = path.split('/').pop()
+      const folder = kind === 'folder'
+      const row = document.createElement('div')
+      row.title = path
+      row.dataset.kind = kind
+      row.className = folder ? 'tree-row folder' : 'tree-row'
+      const caret = folder ? '<svg viewBox="0 0 12 12"><path d="m4 2 4 4-4 4"/></svg>' : ''
+      row.innerHTML = '<i class="guide"></i>'.repeat(path.split('/').length-1) +
+        `<button class="name"><span class="tree-caret">${caret}</span><svg viewBox="0 0 24 24">${icons[kind]}</svg><span class="tree-name"></span></button><button class="more">⋯</button>`
+      const label = row.querySelector('.name')
+      row.querySelector('.tree-name').textContent = name
+      const more = row.querySelector('.more')
+      more.setAttribute('aria-label','Opciones de '+path)
+      const branch = document.createElement('div')
+      branch.append(row)
+      const next = [...parent.children].find(child => {
+        const other = child.firstElementChild
+        return folder !== other.classList.contains('folder') ? folder : path.localeCompare(other.title)<0
+      })
+      parent.insertBefore(branch,next || null)
+      const children = document.createElement('div')
+      if (folder) {
+        branch.append(children)
+        label.setAttribute('aria-expanded','true')
+        label.onclick = () => {
+          children.hidden = !children.hidden
+          label.setAttribute('aria-expanded',!children.hidden)
+        }
+      } else label.onclick = () => selectFile(row)
+      more.onclick = () => {
+        const actions = {'Copiar ruta':()=>copy(path)}
+        if (folder) {
+          actions['Nuevo archivo'] = () => createEntry('text',children,path+'/')
+          actions['Nueva carpeta'] = () => createEntry('folder',children,path+'/')
+          actions['Subir archivos'] = () => upload(children,path+'/')
+        }
+        if (path !== 'main.tex') {
+          actions.Renombrar = () => notice('Renombrar · Simulación de '+name)
+          actions.Eliminar = () => notice('Eliminar · Simulación de '+name)
+        }
+        menu(more,actions)
+      }
+      row.oncontextmenu = event => { event.preventDefault(); more.click() }
+      return folder ? children : row
+    }
+    const chapters = addRow('capítulos','folder')
+    const figures = addRow('capítulos/figuras','folder',chapters)
+    addRow('capítulos/figuras/diagrama.png','image',figures)
+    addRow('capítulos/introducción.tex','text',chapters)
+    addRow('capítulos/método.tex','text',chapters)
+    const main = addRow('main.tex')
+    addRow('referencias.bib')
     selectFile(main)
+    let destination, prefix, entryKind
+    function createEntry(kind,parent=$('.file-tree'),dir='') {
+      destination = parent
+      prefix = dir
+      entryKind = kind
+      $('#newFile h2').textContent = kind === 'folder' ? 'Nueva carpeta' : 'Nuevo archivo'
+      $('#newFile input').placeholder = kind === 'folder' ? 'capítulos' : 'resultados.tex'
+      $('#newFile input').setCustomValidity('')
+      $('#newFile form').reset()
+      openDialog('newFile')
+    }
+    $('#addFile').onclick = () => createEntry('text')
+    $('#addFolder').onclick = () => createEntry('folder')
+    function upload(parent=$('.file-tree'),dir='') {
+      destination = parent
+      prefix = dir
+      openDialog('upload')
+    }
+    $('[data-open=upload]').onclick = () => upload()
+    $('#upload .primary').onclick = () => {
+      $('#upload').close()
+      const path = prefix+'gráfico.png'
+      const existing = all('.tree-row').find(row => row.title === path)
+      if (existing) return notice('Ya existe '+path)
+      selectFile(addRow(path,'image',destination))
+    }
     $('#newFile form').onsubmit = event => {
       event.preventDefault()
       const input = $('#newFile input')
@@ -495,12 +604,11 @@
         input.reportValidity()
         return
       }
-      files.set(name,'% ' + name + '\n')
-      const row = main.cloneNode(true)
-      row.querySelector('.tree-name').textContent = name
-      bindRow(row)
-      $('.file-tree').append(row)
-      selectFile(row)
+      const row = addRow(prefix+name,entryKind,destination)
+      if (entryKind === 'text') {
+        files.set(name,'% ' + name + '\n')
+        selectFile(row)
+      }
       input.value = ''
       $('#newFile').close()
     }
@@ -508,6 +616,7 @@
     $('.files-toggle').onclick = event => {
       const hidden = $('.panels').classList.toggle('sin-archivos')
       $('.panels > div').hidden = hidden
+      $('.files-toggle path:last-child').setAttribute('d',hidden ? 'M14 9l3 3-3 3' : 'M17 9l-3 3 3 3')
       const label = hidden ? 'Mostrar archivos' : 'Ocultar archivos'
       event.currentTarget.title = label
       event.currentTarget.setAttribute('aria-label',label)
@@ -515,47 +624,71 @@
     $('#preview').onclick = () => {
       const hidden = $('.panels').classList.toggle('sin-pdf')
       $('.preview-panel').hidden = hidden
-      $('#preview').textContent = hidden ? 'Mostrar PDF' : 'Ocultar PDF'
+      $('#preview').textContent = hidden ? 'Mostrar Preview' : 'Ocultar Preview'
+      $('.switch').hidden = hidden
+      if (hidden) $('.switch button').click()
     }
+    all('.switch button').forEach((button,i) => button.onclick = () => {
+      $('.panels').classList.toggle('mobile-pdf',i === 1)
+      all('.switch button').forEach(tab => tab.className = tab === button ? 'primary' : 'secondary')
+    })
     const paper = $('.paper')
     const pages = [paper.innerHTML,
       '<strong>2. Método</strong>Registramos la duración de diez oscilaciones y calculamos el período medio.<p>T = 2π √(m/k)</p>',
       '<strong>3. Resultados</strong>El período experimental fue de 1,26 s. Al aumentar la masa, el período también aumentó.']
     let page = 1, zoom = 115
     function renderPdf() {
-      $('.pdf-page-number').firstChild.textContent = page + ' '
+      $('.pdf-page-number').value = page
+      $('.pdf-page-arrows button').disabled = page === 1
+      $('.pdf-page-arrows button:last-child').disabled = page === 3
       $('.pdf-page-control').setAttribute('aria-label',`Hoja ${page} de 3`)
       $('.zoom-value').textContent = zoom+'%'
       paper.innerHTML = pages[page-1]
       paper.style.zoom = zoom / 115
       $('.paper-wrap').scrollTop = 0
     }
+    renderPdf()
+    $('.pdf-page-number').onchange = event => {
+      if (event.target.validity.valid && event.target.value) page = Number(event.target.value)
+      renderPdf()
+    }
     all('.pdf-page-arrows button').forEach((button,i) => button.onclick = () => {
       page = Math.min(3,Math.max(1,page+(i ? 1 : -1)))
       renderPdf()
     })
     all('.zoom-control button').forEach((button,i) => button.onclick = () => {
-      zoom = Math.max(55,Math.min(205,zoom+(i ? 10 : -10)))
+      zoom = Math.max(50,Math.min(250,zoom+(i ? 15 : -15)))
       renderPdf()
     })
     $('.download-button').onclick = () => notice('Vista simulada: no se genera un archivo real.')
     let failed = false
+    function toggleReport(tab) {
+      const report = $('#report')
+      report.hidden = !report.hidden && report.dataset.tab === tab
+      report.dataset.tab = tab
+      all('.bar button').forEach(button => button.setAttribute('aria-pressed',!report.hidden && button.id === tab))
+      return report
+    }
     $('#errors').onclick = () => {
-      failed = true
-      selectFile(main,true)
-      $('#status').textContent = '1 error'
-      $('#status').classList.add('alert')
-      $('#report').hidden = false
-      $('#report').innerHTML = '<button class="secondary alert">main.tex · Línea 8 · Comando desconocido</button>'
+      const report = toggleReport('errors')
+      if (!failed) { report.textContent = 'Sin errores.'; return }
+      report.innerHTML = '<button class="secondary alert">main.tex · Línea 8 · Comando desconocido</button>'
       $('#report button').onclick = () => {
         selectFile(main,true)
         $('.code .alert').scrollIntoView({block:'center'})
       }
     }
-    $('#tryError').onclick = () => { show('editor'); $('#errors').click() }
+    $('#tryError').onclick = () => {
+      show('editor')
+      $('.switch button').click()
+      failed = true
+      selectFile(main,true)
+      $('#errors').textContent = 'Errores (1)'
+      $('#report').hidden = true
+      $('#errors').click()
+    }
     $('#log').onclick = () => {
-      const report = $('#report')
-      report.hidden = !report.hidden && !report.querySelector('button')
+      const report = toggleReport('log')
       report.textContent = 'pdfLaTeX · Simulación\n(./main.tex)\n' + (failed
         ? '! Undefined control sequence.\nl.8 \\inpt{capítulos/introducción}'
         : 'Output written on main.pdf (3 pages).')
@@ -564,8 +697,7 @@
       const button = event.currentTarget
       button.disabled = true
       button.textContent = 'Compilando…'
-      $('#status').textContent = 'Procesando…'
-      $('#status').classList.remove('alert')
+      all('.bar button').forEach(tab => tab.setAttribute('aria-pressed','false'))
       $('#report').hidden = true
       $('#errors').disabled = true
       setTimeout(() => {
@@ -573,7 +705,7 @@
         failed = false
         button.disabled = $('#errors').disabled = false
         button.textContent = 'Compilar PDF'
-        $('#status').textContent = '✓ PDF generado'
+        $('#errors').textContent = 'Errores (0)'
         if ($('.preview-panel').hidden) $('#preview').click()
         page = 1
         renderPdf()
