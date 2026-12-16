@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import ThemeToggle from './ThemeToggle.vue'
 import { useRouter } from 'vue-router'
 import { Repo } from '@automerge/automerge-repo'
 import { BrowserWebSocketClientAdapter } from '@automerge/automerge-repo-network-websocket'
@@ -150,11 +151,14 @@ function copiarId() {
 
 <template>
   <div class="home-container">
-    <header class="home-header"><span class="brand-mark" aria-hidden="true">✦</span> texmates</header>
+    <header class="home-header">texmates <ThemeToggle /></header>
     <main class="home-main">
-      <div class="eyebrow">EDITOR LATEX COLABORATIVO</div>
-      <h1>Una idea, muchas manos.</h1>
-      <p class="intro">Documentos LaTeX para crear y editar con tus compañeros en tiempo real.</p>
+      <section class="pitch">
+        <img src="/texmates.webp" alt="Texmates" width="512" height="480">
+        <div class="eyebrow">ESCRIBÍ EN COMPAÑÍA</div>
+        <h1>Una idea,<br><span>muchas manos.</span></h1>
+        <p class="intro">Documentos LaTeX para crear y editar con tus compañeros en tiempo real.</p>
+      </section>
 
       <div class="card">
         <h2>Crear nuevo documento</h2>
@@ -191,7 +195,6 @@ function copiarId() {
           <button @click="copiarId" class="copy-btn">Copiar ID</button>
         </div>
       </div>
-      <p class="note">Compartí el link para que otros colaboren en tiempo real</p>
     </main>
   </div>
 </template>
@@ -202,37 +205,49 @@ function copiarId() {
   min-height: 100svh;
   box-sizing: border-box;
   padding: 32px max(24px, calc((100vw - 1120px) / 2));
-  background: radial-gradient(ellipse 70% 60% at 50% 42%, #38204c 0%, #1a102b 45%, var(--bg) 100%);
+  background:linear-gradient(90deg,var(--border) 1px,transparent 1px),linear-gradient(var(--border) 1px,transparent 1px);
+  background-size:64px 64px;
+  display:flex;
+  flex-direction:column;
 }
 
 .home-header {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
   color: var(--text-h);
   font-size: 16px;
   font-weight: 700;
   letter-spacing: -0.03em;
 }
 
-.brand-mark {
-  color: var(--accent);
-  margin-right: 6px;
-}
+.pitch { max-width:420px }
+.pitch img { display:block; width:116px; height:auto; margin-bottom:20px; box-sizing:border-box }
+:root[data-theme="light"] .pitch img { background:#121925; padding:10px; border-radius:16px }
+h1 span { color:var(--accent) }
 
 .home-main {
-  width: min(100%, 460px);
-  margin: clamp(64px, 12vh, 140px) auto 70px;
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  align-items:center;
+  gap:8%;
+  width:100%;
+  margin:auto;
+  padding:40px 0;
 }
 
 .eyebrow {
-  color: #d0b0e7;
-  font-size: 11px;
+  color: var(--text);
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.15em;
 }
 
 h1 {
   color: var(--text-h);
-  font-size: clamp(36px, 5vw, 56px);
-  line-height: 1.08;
+  font-size: clamp(36px, 5vw, 68px);
+  font-weight:700;
+  line-height: 1.02;
   letter-spacing: -0.05em;
   margin: 14px 0;
 }
@@ -245,13 +260,18 @@ h1 {
 }
 
 .card {
-  padding: 24px;
-  background: rgba(21, 19, 33, 0.88);
+  padding: 26px;
+  min-width:0;
+  font:14px/1.5 var(--sans);
+  background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: 16px;
   box-shadow: var(--shadow);
 }
 
+.card h2:first-child { font-size:21px }
+.card .join-row input { margin:0 }
+[role=alert] { color:var(--error); margin-top:12px }
 h2 {
   color: var(--text-h);
   font-size: 14px;
@@ -273,12 +293,11 @@ button {
   background: var(--accent-button);
   border-color: var(--accent-button);
   color: #fff;
-  box-shadow: 0 6px 24px rgba(255, 45, 101, .24);
 }
 
 .create-button:hover:not(:disabled) {
-  background: #bd1745;
-  border-color: #bd1745;
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
 }
 
 .join-button, .copy-btn {
@@ -353,7 +372,7 @@ input::placeholder {
   font-family: var(--mono);
   font-size: 12px;
   word-break: break-all;
-  color: #ff9bb5;
+  color: var(--accent);
   margin: 8px 0;
 }
 
@@ -372,16 +391,14 @@ input::placeholder {
   margin-top: 14px;
 }
 
-.note {
-  color: var(--text);
-  margin-top: 18px;
-  font-size: 13px;
-  text-align: center;
+@media (max-width: 820px) {
+  .home-main { grid-template-columns:1fr; gap:20px; max-width:460px; padding:24px 0 }
+  .pitch img { width:84px; margin-bottom:10px }
+  .intro { margin-bottom:0 }
 }
 
 @media (max-width: 520px) {
   .home-container { padding: 22px 16px; }
-  .home-main { margin-top: 72px; }
   .card { padding: 20px; }
   .intro { font-size: 14px; }
 }

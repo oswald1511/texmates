@@ -269,7 +269,7 @@ function copy(path: string) {
 </template>
 
 <style scoped>
-.explorer{display:flex;flex-direction:column;min-height:0;flex:1;color:var(--text);font-size:13px}
+.explorer{display:flex;flex-direction:column;min-height:0;flex:1;color:var(--text);font-size:13px;container-type:inline-size}
 header,.row,.name{display:flex;align-items:center}
 header{padding:6px;border-bottom:1px solid var(--border);background:var(--surface);min-height:30px}
 strong,.name{flex:1;min-width:0}
@@ -282,13 +282,21 @@ svg{display:block;width:16px;fill:none;stroke:currentColor;stroke-width:1.7;stro
 .guide{align-self:stretch;flex:0 0 18px;background:linear-gradient(var(--border),var(--border)) 12px 0/1px 100% no-repeat}
 .name{gap:5px;text-align:left;padding-block:8px}
 .name svg{flex:none;stroke-linecap:round}
-.name > svg{color:#c5a2ff}
+.name > svg{color:var(--accent)}
 .active .name > svg{color:inherit}
 .name[aria-expanded]{color:var(--text-h)}
 .caret{flex:0 0 12px;color:var(--text)}
 .caret svg{width:12px}
 .name[aria-expanded="true"] .caret svg{transform:rotate(90deg)}
-.active{background:var(--accent-bg);color:#ff9bb5}
+.active{background:var(--accent-bg);color:var(--accent)}
+@container (max-width:155px) {
+  header{flex-wrap:wrap}
+  header strong{flex-basis:100%}
+  .row{padding-left:0}
+  .name{gap:2px}
+  .guide{flex-basis:8px;background-position:4px 0}
+  button{padding-inline:2px}
+}
 .backdrop{position:fixed;inset:0;z-index:5000}
 .options,dialog{background:var(--surface,#211e30);color:var(--text,#eee);border:1px solid var(--border,#514960);border-radius:9px;box-shadow:0 6px 26px #0006}
 .options{position:fixed;display:grid;padding:5px;width:178px;max-height:90vh;overflow:auto;font:13px system-ui}
@@ -299,13 +307,13 @@ dialog::backdrop{background:#0009}
 .file-dialog{width:min(380px,calc(100vw - 32px));box-sizing:border-box;padding:22px;border-radius:14px;box-shadow:0 20px 70px #0009}
 .file-dialog::backdrop{background:#05040db3;backdrop-filter:blur(3px)}
 .file-dialog h2{font-weight:600;line-height:1.3;font-size:18px;color:var(--text-h,#f5efff);margin:0 0 18px}
-.file-dialog input{box-sizing:border-box;display:block;width:100%;margin-top:7px;border:1px solid var(--border);border-radius:7px;padding:11px;background:var(--bg);color:#f5efff;font:inherit;font-size:14px}
+.file-dialog input{box-sizing:border-box;display:block;width:100%;margin-top:7px;border:1px solid var(--border);border-radius:7px;padding:11px;background:var(--bg);color:var(--text-h);font:inherit;font-size:14px}
 .file-dialog input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-bg)}
 .file-dialog p{padding:0;white-space:normal;overflow-wrap:anywhere}
-.file-dialog strong{white-space:normal;color:#f5efff}
-.error{color:#ff9bb5;margin:10px 0 0}
+.file-dialog strong{white-space:normal;color:var(--text-h)}
+.error{color:var(--error);margin:10px 0 0}
 footer{display:flex;justify-content:flex-end;gap:8px;margin-top:22px}
-footer button{border:1px solid var(--border);padding:8px 16px;border-radius:7px;font-weight:600;color:#eee}
-footer .primary{background:var(--accent-button);border-color:var(--accent-button);color:white;box-shadow:0 6px 24px var(--accent-bg)}
-footer .primary:hover{background:var(--accent)}
+footer button{border:1px solid var(--border);padding:8px 16px;border-radius:7px;font-weight:600;color:var(--text-h)}
+footer .primary{background:var(--accent-button);border-color:var(--accent-button);color:white}
+footer .primary:hover{background:var(--accent-hover)}
 </style>

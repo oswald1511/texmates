@@ -131,6 +131,7 @@ onUnmounted(() => {
 
 .test-access-form button {
   background: var(--accent-button);
+  color:white;
 }
 
 .test-access-alert {

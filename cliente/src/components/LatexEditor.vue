@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, computed, defineAsyncComponent } from 'vue'
 import { EditorView, basicSetup } from 'codemirror'
-import { oneDark } from '@codemirror/theme-one-dark'
+import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
+import { tags } from '@lezer/highlight'
+import ThemeToggle from './ThemeToggle.vue'
 import { latex } from 'codemirror-lang-latex'
 import { indentWithTab, insertNewlineKeepIndent } from '@codemirror/commands'
 import { keymap } from '@codemirror/view'
@@ -24,6 +26,15 @@ const loadPreview = () => import('./PdfPreview.vue')
 const PdfPreview = defineAsyncComponent(loadPreview)
 const ProjectHistory = defineAsyncComponent(() => import('./ProjectHistory.vue'))
 const historyOpen = ref(false)
+
+const texColors = syntaxHighlighting(HighlightStyle.define([
+  { tag: [tags.keyword, tags.heading, tags.processingInstruction], color: 'var(--accent)' },
+  { tag: [tags.bracket, tags.operator], color: 'var(--bracket)' },
+  { tag: tags.comment, color: 'var(--text)', fontStyle: 'italic' },
+  { tag: tags.invalid, color: 'var(--error)' },
+  { tag: tags.strong, fontWeight: 'bold' },
+  { tag: tags.emphasis, fontStyle: 'italic' },
+]))
 
 // Tipo para cursor remoto
 type RemoteCursor = {
@@ -135,12 +146,12 @@ const editorPanelRatio = ref(1)
 const filesSidebarCollapsed = ref(false)
 const displayedFilesPanelWidth = computed(() => {
   if (viewportWidth.value > 1000) return filesPanelWidth.value
-  const compactDefault = clamp(viewportWidth.value * 0.14, 72, 132)
+  const compactDefault = clamp(viewportWidth.value * (viewportWidth.value <= 700 ? 0.33 : 0.22), 112, 170)
   const minPanelWidth = Math.max(80, (viewportWidth.value - 16 - 72) / 3)
   const physicalMax = viewportWidth.value <= 700
     ? viewportWidth.value - 8 - Math.min(240, viewportWidth.value * 0.65)
     : viewportWidth.value - 16 - minPanelWidth * 2
-  const responsiveMax = Math.max(compactDefault, viewportWidth.value * 0.3)
+  const responsiveMax = viewportWidth.value * 0.35
   const maxFilesWidth = Math.max(72, Math.min(physicalMax, responsiveMax))
   const desiredWidth = compactFilesPanelWidth.value
     ?? Math.min(filesPanelWidth.value, compactDefault)
@@ -383,7 +394,7 @@ function updatePanelResize(event: PointerEvent) {
     const minFilesWidth = window.innerWidth <= 1000 ? 72 : 160
     const physicalMax = resize.mainWidth - panelCount * minPanelWidth - separatorSpace
     const responsiveMax = window.innerWidth <= 1000
-      ? Math.max(72, window.innerWidth * 0.3)
+      ? Math.max(72, window.innerWidth * 0.35)
       : 420
     const maxFilesWidth = Math.min(physicalMax, responsiveMax)
     const nextWidth = clamp(
@@ -437,7 +448,7 @@ function handlePanelResizeKeydown(event: KeyboardEvent, kind: PanelResizeKind) {
     const minFilesWidth = window.innerWidth <= 1000 ? 72 : 160
     const physicalMax = mainContent.value.clientWidth - panelCount * minPanelWidth - separatorSpace
     const responsiveMax = window.innerWidth <= 1000
-      ? Math.max(72, window.innerWidth * 0.3)
+      ? Math.max(72, window.innerWidth * 0.35)
       : 420
     const maxFilesWidth = Math.min(physicalMax, responsiveMax)
     const nextWidth = clamp(
@@ -775,7 +786,7 @@ function createInitialState(text: string, extensions: any[] = []): EditorState {
       run: editor => !editor.state.readOnly && insertNewlineKeepIndent(editor),
     }]),
     basicSetup,
-    oneDark,
+    texColors,
     // El cierre automático de entornos agrega \end{...} al editar \begin{...}.
     // Desactivarlo evita insertar texto que el usuario no pidió.
     latex({ autoCloseTags: false }),
@@ -1229,6 +1240,7 @@ onMounted(() => {
               :style="{ backgroundColor: color.value }">
           </label>
         </fieldset>
+        <ThemeToggle class="profile-theme" />
         <footer>
           <button v-if="currentUserName" type="button" class="btn btn-secondary" @click="profile?.close()">Cancelar</button>
           <button type="submit" class="btn btn-primary" :disabled="!profileName.trim() || (!!currentUserName && !presenceConnected)">
@@ -1472,6 +1484,7 @@ onMounted(() => {
   box-sizing: border-box;
   overflow: hidden;
   font-family: var(--sans, system-ui, sans-serif);
+  line-height:1.35;
   background: var(--bg, #fff);
   color: var(--text, #08060d);
 }
@@ -1482,7 +1495,7 @@ onMounted(() => {
   justify-content: space-between;
   align-items: center;
   padding: 8px 14px;
-  background: #100e1b;
+  background: var(--surface);
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
   gap: 16px;
@@ -1558,7 +1571,7 @@ onMounted(() => {
 
 .sync-status {
   font-size: 14px;
-  color: #ef778c;
+  color: var(--error);
 }
 
 .editor-load-status {
@@ -1598,13 +1611,20 @@ onMounted(() => {
   background: var(--accent-button);
   color: white;
   border-color: var(--accent-button);
-  box-shadow: 0 6px 24px rgba(255, 45, 101, .2);
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: #bd1745;
-  border-color: #bd1745;
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
 }
+
+.toolbar-center .btn-primary {
+  color:#121925;
+  background:var(--compile);
+  border-color:var(--compile);
+}
+.toolbar-center .btn-primary:hover:not(:disabled) { background:#ffc757; border-color:#ffc757 }
+.profile-theme { margin-top:14px }
 
 .btn-secondary {
   background: var(--surface-raised);
@@ -1630,8 +1650,8 @@ onMounted(() => {
 .spinner {
   width: 14px;
   height: 14px;
-  border: 2px solid rgba(255,255,255,0.3);
-  border-top-color: white;
+  border: 2px solid #12192540;
+  border-top-color: currentColor;
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
 }
@@ -1752,19 +1772,28 @@ onMounted(() => {
 
 .file-title { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1 }
 .editor-panel > .panel-header { display:flex; align-items:center; gap:6px }
-.danger { background:#aa3154 }
+.btn-primary.danger,.btn-primary.danger:hover:not(:disabled) { background:#aa3154; border-color:#aa3154 }
 .report { border-top:1px solid var(--border); padding:6px; flex:none; background:var(--surface); text-align:left }
+.report > button { color:var(--text-h); background:var(--surface-raised); margin-right:6px }
 .report button[aria-pressed=true] { color:var(--accent); background:var(--bg) }
 .report pre,.report div { margin:5px 0 0; max-height:25dvh; overflow:auto; font:12px/1.5 var(--mono); text-transform:none; user-select:text }
-.issue { display:block; width:100%; text-align:left; background:transparent; color:#ffacc3; padding:8px; border:0; overflow-wrap:anywhere; font:inherit }
+.issue { display:block; width:100%; text-align:left; background:transparent; color:var(--error); padding:8px; border:0; overflow-wrap:anywhere; font:inherit }
 .issue:enabled { cursor:pointer; text-decoration:underline }
 .issue:enabled:hover { background:var(--bg) }
 .editor-container :deep(.cm-editor) {
   height: 100% !important;
   flex: 1 1 auto !important;
   background: var(--bg) !important;
-  color: #e9dfef;
+  color: var(--text-h);
+  font-size:16px;
+  letter-spacing:normal;
 }
+.editor-container :deep(.cm-activeLine),
+.editor-container :deep(.cm-activeLineGutter) { background-color:var(--surface-raised) }
+.editor-container :deep(.cm-cursor) { border-left-color:var(--text-h) }
+.editor-container :deep(.cm-selectionBackground) { background:var(--accent-bg) !important }
+.editor-container :deep(.cm-tooltip),
+.editor-container :deep(.cm-panels) { background:var(--surface); color:var(--text-h); border-color:var(--border) }
 
 .editor-container :deep(.cm-scroller) {
   height: 100% !important;
@@ -1777,12 +1806,13 @@ onMounted(() => {
 .editor-container :deep(.cm-content) {
   min-width: 0;
   box-sizing: border-box;
-  padding: 12px 16px !important;
+  padding: 4px 0 !important;
   caret-color: var(--text-h) !important;
   text-align: left !important;
 }
 
 .editor-container :deep(.cm-line) {
+  padding-inline: 4px;
   text-align: left !important;
 }
 
@@ -1790,13 +1820,16 @@ onMounted(() => {
 .editor-container :deep(.cm-gutters) {
   background: var(--surface) !important;
   border-right: 1px solid var(--border) !important;
-  padding: 0 8px !important;
+  padding: 0 !important;
 }
+
+.editor-container :deep(.cm-foldGutter .cm-gutterElement) { padding:0; width:10px; font-size:11px }
 
 .editor-container :deep(.cm-lineNumbers .cm-gutterElement) {
   color: var(--text) !important;
-  padding-right: 12px !important;
-  font-size: 12px !important;
+  padding: 0 2px 0 6px !important;
+  min-width: 2ch;
+  font-size: 14px !important;
   font-family: var(--mono, ui-monospace, Consolas, monospace) !important;
   user-select: none !important;
 }
@@ -1806,7 +1839,7 @@ onMounted(() => {
   flex: 1;
   position: relative;
   min-height: 0;
-  background: #1a1726;
+  background: var(--surface-raised);
 }
 
 /* Evitar que el visor del PDF interrumpa el arrastre.
@@ -1826,7 +1859,7 @@ onMounted(() => {
   align-items: center;
   justify-content: center;
   color: var(--text);
-  background: #1a1726;
+  background: var(--surface-raised);
   font-size: 14px;
   text-align: center;
   padding: 24px;
@@ -1879,6 +1912,8 @@ onMounted(() => {
 }
 
 @media (max-width: 700px) {
+  .editor-container :deep(.cm-editor) { font-size:12px }
+  .editor-container :deep(.cm-lineNumbers .cm-gutterElement) { font-size:12px !important }
   .mobile-panel-switch {
     display: flex;
     justify-content: center;

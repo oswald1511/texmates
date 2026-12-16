@@ -1,21 +1,26 @@
 :root {
-  --text: #a5a1b5;
-  --text-h: #f6f4fa;
-  --bg: #090a13;
-  --surface: #151321;
-  --surface-raised: #1d192c;
-  --border: #30293f;
-  --code-bg: #151321;
-  --accent: #ff2d65;
-  --accent-button: #da2052;
-  --accent-bg: rgba(255, 45, 101, 0.12);
-  --accent-border: rgba(255, 45, 101, 0.48);
-  --social-bg: #1d192c;
+  --text: #a3afc2;
+  --text-h: #f8f9fc;
+  --bg: #121925;
+  --surface: #1a2332;
+  --surface-raised: #222e41;
+  --border: #304057;
+  --code-bg: var(--surface);
+  --accent: #b0abff;
+  --accent-button: #5549e8;
+  --accent-hover: #4538ca;
+  --accent-bg: #302f61;
+  --accent-border: var(--accent);
+  --compile: #ffad0a;
+  --bracket: #ffc757;
+  --success: #65dbb4;
+  --error: #ff9b95;
+  --social-bg: var(--surface-raised);
   --shadow: 0 20px 80px rgba(0, 0, 0, 0.4);
 
-  --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --heading: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --mono: ui-monospace, Consolas, monospace;
+  --sans: 'Segoe UI', system-ui, sans-serif;
+  --heading: var(--sans);
+  --mono: Consolas, ui-monospace, monospace;
 
   font: 18px/145% var(--sans);
   letter-spacing: 0.18px;
@@ -30,6 +35,22 @@
   @media (max-width: 1024px) {
     font-size: 16px;
   }
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f4f6fa;
+  --surface: #fff;
+  --surface-raised: #e8edf6;
+  --border: #cbd5e4;
+  --text-h: #121925;
+  --text: #50617a;
+  --accent: #4538ca;
+  --accent-bg: #e4e2ff;
+  --bracket: #915300;
+  --success: #116950;
+  --error: #b6313d;
+  --shadow: 0 16px 48px #07112020;
 }
 
 body {

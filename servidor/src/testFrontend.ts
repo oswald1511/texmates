@@ -13,6 +13,7 @@ const contentTypes: Record<string, string> = {
   '.js': 'text/javascript; charset=utf-8',
   '.mjs': 'text/javascript; charset=utf-8',
   '.svg': 'image/svg+xml',
+  '.webp': 'image/webp',
   '.wasm': 'application/wasm',
   '.ldf': 'text/plain; charset=utf-8',
   '.sty': 'text/plain; charset=utf-8',
