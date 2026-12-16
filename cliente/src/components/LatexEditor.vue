@@ -195,21 +195,30 @@ const pdfFilename = ref('documento.pdf')
 // Awareness / Presencia
 const currentUserId = ref('')
 const currentUserName = ref(preference(nameKey))
-const currentUserColor = ref(preference(colorKey))
+const profileColors = [
+  { name: 'Violeta', value: '#a044ca' },
+  { name: 'Verde', value: '#087f67' },
+  { name: 'Rosa', value: '#c03862' },
+  { name: 'Azul', value: '#3465c5' },
+  { name: 'Naranja', value: '#b45412' },
+]
+const savedColor = preference(colorKey)
+const currentUserColor = ref(profileColors.some(color => color.value === savedColor) ? savedColor : profileColors[0]!.value)
 const profile = ref<HTMLDialogElement>()
 const profileName = ref('')
-const changeColor = ref(false)
+const profileColor = ref(currentUserColor.value)
 
 function openProfile() {
   profileName.value = currentUserName.value
-  changeColor.value = false
+  profileColor.value = currentUserColor.value
   profile.value?.showModal()
 }
 
-function updateProfile(name: string, rotate = false) {
+function updateProfile(name: string, color: string) {
   currentUserName.value = name
+  currentUserColor.value = color
   if (presenceSocket?.readyState === WebSocket.OPEN) {
-    presenceSocket.send(JSON.stringify({ type: 'profile', userName: name, changeColor: rotate }))
+    presenceSocket.send(JSON.stringify({ type: 'profile', userName: name, userColor: color }))
   }
 }
 
@@ -217,8 +226,9 @@ function saveProfile() {
   const name = profileName.value.trim()
   if (!name || name.length > 80) return
   const firstVisit = !currentUserName.value
+  remember(colorKey, profileColor.value)
   remember(nameKey, name)
-  updateProfile(name, changeColor.value)
+  updateProfile(name, profileColor.value)
   profile.value?.close()
   if (firstVisit) void initEditor()
 }
@@ -596,7 +606,6 @@ function connectPresence() {
     if (message.type === 'snapshot' && Array.isArray(message.users)) {
       currentUserId.value = message.selfId
       currentUserColor.value = message.selfColor
-      remember(colorKey, currentUserColor.value)
       presenceConnected.value = true
       const users: Record<string, LiveUser> = {}
       const cursors: Record<string, RemoteCursor> = {}
@@ -617,7 +626,6 @@ function connectPresence() {
       if (selection) updateLocalCursor(selection.anchor, selection.head)
     } else if (message.type === 'profile' && message.user?.sessionId === currentUserId.value) {
       currentUserColor.value = message.user.userColor
-      remember(colorKey, currentUserColor.value)
     } else if (message.type === 'joined' && message.user?.sessionId) {
       liveUsers.value = { ...liveUsers.value, [message.user.sessionId]: message.user }
       if (message.user.cursor) updateCursor(message.user.sessionId, message.user.cursor)
@@ -1093,9 +1101,13 @@ onMounted(() => {
   window.addEventListener('resize', updateViewportWidth)
   window.addEventListener('pointerdown', dismissShareMenu, { signal: editorLoad.signal })
   window.addEventListener('storage', event => {
-    if (event.key !== nameKey || !event.newValue?.trim()) return
+    if (event.key !== nameKey && event.key !== colorKey) return
+    const name = preference(nameKey)
+    const color = preference(colorKey)
+    if (!name || !profileColors.some(option => option.value === color)) return
+    if (name === currentUserName.value && color === currentUserColor.value) return
     const firstVisit = !currentUserName.value
-    updateProfile(event.newValue.trim())
+    updateProfile(name, color)
     if (firstVisit) {
       profile.value?.close()
       void initEditor()
@@ -1110,15 +1122,16 @@ onMounted(() => {
   <div class="editor-layout">
     <dialog ref="profile" class="profile-dialog" aria-labelledby="profile-title" @cancel="!currentUserName && $event.preventDefault()">
       <form @submit.prevent="saveProfile">
-        <h2 id="profile-title">{{ currentUserName ? 'Tu perfil' : '¡Te damos la bienvenida a Texmates!' }}</h2>
-        <p>Este nombre aparece junto a tu cursor. Lo recordamos en este navegador.</p>
-        <label for="profile-name">Tu nombre</label>
-        <input id="profile-name" v-model="profileName" autofocus required maxlength="80" placeholder="Ej. Oswaldo" autocomplete="nickname">
-        <label v-if="currentUserName" class="profile-color">
-          <span :style="{ backgroundColor: currentUserColor }">{{ getInitials(profileName.trim()) }}</span>
-          <input v-model="changeColor" type="checkbox">
-          Asignarme otro color libre
-        </label>
+        <h2 id="profile-title">{{ currentUserName ? 'Tu perfil' : 'Bienvenido a Texmates' }}</h2>
+        <label for="profile-name">Nombre:</label>
+        <input id="profile-name" v-model="profileName" autofocus required maxlength="80" placeholder="Ej. Ramón" autocomplete="nickname">
+        <fieldset class="profile-colors">
+          <legend>Color:</legend>
+          <label v-for="color in profileColors" :key="color.value" :title="color.name">
+            <input v-model="profileColor" type="radio" name="cursor-color" :value="color.value" :aria-label="color.name"
+              :style="{ backgroundColor: color.value }">
+          </label>
+        </fieldset>
         <footer>
           <button v-if="currentUserName" type="button" class="btn btn-secondary" @click="profile?.close()">Cancelar</button>
           <button type="submit" class="btn btn-primary" :disabled="!profileName.trim() || (!!currentUserName && !presenceConnected)">
@@ -1885,8 +1898,7 @@ onMounted(() => {
   font: 14px/1.5 var(--sans);
 }
 .profile-dialog::backdrop { background: #05040db3; backdrop-filter: blur(3px); }
-.profile-dialog h2 { margin: 0; font-size: 20px; line-height: 1.3; }
-.profile-dialog p { margin: 10px 0 18px; color: var(--text); }
+.profile-dialog h2 { margin: 0 0 18px; font-size: 20px; line-height: 1.3; }
 #profile-name {
   display: block;
   box-sizing: border-box;
@@ -1900,10 +1912,23 @@ onMounted(() => {
   font: inherit;
 }
 #profile-name:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-bg); }
-.profile-dialog footer, .profile-color { display: flex; align-items: center; gap: 8px; margin-top: 20px; }
-.profile-dialog footer { justify-content: flex-end; flex-wrap: wrap; }
-.profile-color { cursor: pointer; accent-color: var(--accent); }
-.profile-color span { border-radius: 50%; width: 32px; height: 32px; display: grid; place-items: center; font-weight: 700; font-size: 12px; }
+.profile-dialog footer { display: flex; gap: 8px; margin-top: 20px; justify-content: flex-end; flex-wrap: wrap; }
+.profile-colors { display: flex; gap: 5px; margin: 16px 0 0; padding: 0; border: 0; }
+.profile-colors legend { padding: 0; margin-bottom: 4px; }
+.profile-colors label { display: grid; place-items: center; width: 42px; height: 42px; cursor: pointer; }
+.profile-colors input {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.profile-colors input:checked { outline: 2px solid var(--text-h); outline-offset: 2px; }
+.profile-colors input:checked::after { content: '✓'; color: white; font: bold 18px var(--sans); }
+.profile-colors input:focus-visible { box-shadow: 0 0 0 6px var(--accent); }
 .presence-avatars {
   display: flex;
   gap: 4px;
