@@ -210,14 +210,17 @@ function copy(path: string) {
         @drop.prevent.stop="drop($event, item.kind === 'folder' ? item.path : parent(item.path))" @contextmenu.prevent="options($event,item)">
         <i v-for="level in item.path.split('/').length - 1" :key="level" class="guide" aria-hidden="true"></i>
         <button class="name" :aria-expanded="item.kind === 'folder' ? !closed.has(item.id) : undefined" @click="open(item)">
+          <span class="caret" aria-hidden="true">
+            <svg v-if="item.kind === 'folder'" viewBox="0 0 12 12"><path d="m4 2 4 4-4 4"/></svg>
+          </span>
           <svg v-if="item.kind === 'folder'" class="folder" viewBox="0 0 24 24" aria-hidden="true">
             <path v-if="closed.has(item.id)" d="M2 6a2 2 0 0 1 2-2h6l2 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2Z"/>
             <path v-else d="M2 19V6a2 2 0 0 1 2-2h6l2 3h7a2 2 0 0 1 2 2v2M2 19l3-8h18l-3 9H3Z"/>
           </svg>
-          <svg v-else-if="item.kind === 'image'" class="picture" viewBox="0 0 24 24" aria-hidden="true">
+          <svg v-else-if="item.kind === 'image'" viewBox="0 0 24 24" aria-hidden="true">
             <rect x="2.5" y="3.5" width="19" height="17" rx="2.5"/><circle cx="8" cy="9" r="1.7"/><path d="m3 18 5-5 3 3 5-6 5 6"/>
           </svg>
-          <svg v-else class="document" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2h9l5 5v15H5ZM14 2v6h5M8 12h8m-8 4h6"/></svg>
+          <svg v-else viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2h9l5 5v15H5ZM14 2v6h5M8 12h8m-8 4h6"/></svg>
           <span>{{ basename(item.path) }}</span>
         </button>
         <button :aria-label="`Opciones de ${item.path}`" @click="options($event,item)">⋯</button>
@@ -274,12 +277,15 @@ button:hover,.row:hover{background:var(--surface-raised,#302b40)}
 svg{display:block;width:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round}
 .list{overflow:auto;padding:6px 3px;flex:1}
 .row{border-radius:5px;padding-left:5px}
-.guide{align-self:stretch;flex:0 0 18px;background:linear-gradient(#514662,#514662) 14px 0/1px 100% no-repeat}
-.name{gap:8px;text-align:left;padding-block:8px}
+.guide{align-self:stretch;flex:0 0 18px;background:linear-gradient(var(--border),var(--border)) 12px 0/1px 100% no-repeat}
+.name{gap:5px;text-align:left;padding-block:8px}
 .name svg{flex:none;stroke-linecap:round}
-.folder{color:#e9b978;fill:#e9b97820}
-.picture{color:#69cdb8}
-.document{color:#c5a2ff}
+.name > svg{color:#c5a2ff}
+.active .name > svg{color:inherit}
+.name[aria-expanded]{color:var(--text-h)}
+.caret{flex:0 0 12px;color:var(--text)}
+.caret svg{width:12px}
+.name[aria-expanded="true"] .caret svg{transform:rotate(90deg)}
 .active{background:var(--accent-bg);color:#ff9bb5}
 .backdrop{position:fixed;inset:0;z-index:5000}
 .options,dialog{background:var(--surface,#211e30);color:var(--text,#eee);border:1px solid var(--border,#514960);border-radius:9px;box-shadow:0 6px 26px #0006}
