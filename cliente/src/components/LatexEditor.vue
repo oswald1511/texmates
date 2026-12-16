@@ -22,6 +22,8 @@ import { usesProjectLinks, webSocketUrl } from '../lib/webSocketUrl'
 
 const loadPreview = () => import('./PdfPreview.vue')
 const PdfPreview = defineAsyncComponent(loadPreview)
+const ProjectHistory = defineAsyncComponent(() => import('./ProjectHistory.vue'))
+const historyOpen = ref(false)
 
 // Tipo para cursor remoto
 type RemoteCursor = {
@@ -670,10 +672,10 @@ function getDocIdFromUrl(): string {
 
 // Cambiar el archivo activo. El plugin sincroniza el texto de cada archivo por su ruta Automerge.
 function switchFile(fileName: string) {
-  if (!docHandle || activeFile.value === fileName || projectFiles.value[fileName] === undefined) return
+  if (activeFile.value === fileName || projectFiles.value[fileName] === undefined) return
 
   activeFile.value = fileName
-  projectFiles.value = { ...docHandle!.doc()!.files }
+  if (docHandle) projectFiles.value = { ...docHandle.doc()!.files }
   createEditorView(fileName)
   updateLocalCursor(0, 0)
 }
@@ -706,12 +708,9 @@ async function deleteFile(item: Entry) {
     throw new Error('Vaciá la carpeta antes de eliminarla.')
   }
   if (item.kind === 'image') {
-    try {
-      await imageRequest(docId.value, item.id)
-      images.delete(item.id)
-    } catch {
-      throw new Error('No se pudo eliminar la imagen.')
-    }
+    await imageRequest(docId.value, item.id)
+    images.delete(item.id)
+    return
   }
   docHandle?.change(d => {
     delete d[`entry:${item.id}`]
@@ -744,15 +743,15 @@ function createInitialState(text: string, extensions: any[] = []): EditorState {
 }
 
 function createEditorView(fileName: string) {
-  if (!editor.value || !docHandle) return
+  if (!editor.value || (!readOnly.value && !docHandle)) return
 
   view.value?.destroy()
   const state = createInitialState(projectFiles.value[fileName] || '', [
     remoteCursorsPlugin,
-    automergeSyncPlugin({
+    docHandle ? automergeSyncPlugin({
       handle: docHandle as unknown as CodeMirrorDocHandle<unknown>,
       path: ['files', fileName],
-    }),
+    }) : [],
     EditorView.updateListener.of(update => {
       if (update.docChanged) {
         const oldLength = update.startState.doc.length
@@ -989,6 +988,87 @@ async function copyProjectLink(onlyView: boolean) {
   }
 }
 
+// Un lector nunca recibe el documento de Automerge, que incluye los borradores.
+function readLive(id: string, signal: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    let socket: WebSocket
+    let retry: number | undefined
+    function connect() {
+      if (signal.aborted) return
+      socket = new WebSocket(webSocketUrl(`/proyectos/${id}/lectura`))
+      socket.onmessage = event => {
+        const doc: ProjectData = JSON.parse(event.data)
+        currentDoc.value = doc
+        projectFiles.value = doc.files
+        for (const image of images.keys()) if (!doc[`entry:${image}`]) images.delete(image)
+        if (!Object.hasOwn(doc.files, activeFile.value)) {
+          activeFile.value = 'main.tex'
+          if (editorReady.value) createEditorView(activeFile.value)
+        }
+        const editorView = view.value
+        const next = doc.files[activeFile.value] ?? ''
+        if (editorView) {
+          const prev = editorView.state.doc.toString()
+          if (prev !== next) {
+            let start = 0, suffix = 0
+            while (start < prev.length && prev[start] === next[start]) start++
+            while (suffix < Math.min(prev.length, next.length) - start && prev.at(-1 - suffix) === next.at(-1 - suffix)) suffix++
+            editorView.dispatch({ changes: { from: start, to: prev.length - suffix, insert: next.slice(start, next.length - suffix) } })
+          }
+        }
+        resolve()
+      }
+      socket.onclose = () => {
+        if (!signal.aborted) retry = window.setTimeout(connect, 1000)
+      }
+    }
+    signal.addEventListener('abort', () => {
+      clearTimeout(retry)
+      socket?.close()
+      reject(signal.reason)
+    }, { once: true })
+    connect()
+  })
+}
+
+async function syncEditor(id: string, signal: AbortSignal) {
+  const documentUrl = `automerge:${id}`
+  if (!isValidAutomergeUrl(documentUrl)) throw new Error('Proyecto inválido')
+  const path = usesProjectLinks ? `/proyectos/${id}/sync` : ''
+  const networkAdapter = new BrowserWebSocketClientAdapter(webSocketUrl(path))
+  repo = new Repo({ network: [networkAdapter] })
+  await waitForSyncPeer(networkAdapter, signal)
+  docHandle = await repo.find<ProjectData>(documentUrl, { signal })
+  signal.throwIfAborted()
+  const initDoc = docHandle.doc()!
+  projectFiles.value = { ...initDoc.files }
+  activeFile.value = initDoc.files['main.tex'] !== undefined ? 'main.tex' : Object.keys(initDoc.files)[0] ?? 'main.tex'
+  currentDoc.value = initDoc
+  const handleChange = ({ doc }: { doc: ProjectData | undefined }) => {
+    if (!doc?.files) return
+    projectFiles.value = { ...doc.files }
+    for (const image of images.keys()) if (!doc[`entry:${image}`]) images.delete(image)
+    currentDoc.value = doc
+    queueMicrotask(refreshCursors)
+    if (projectFiles.value[activeFile.value] === undefined) {
+      const fallbackFile = projectFiles.value['main.tex'] !== undefined ? 'main.tex' : Object.keys(projectFiles.value)[0] ?? 'main.tex'
+      activeFile.value = fallbackFile
+      queueMicrotask(() => {
+        if (activeFile.value !== fallbackFile || projectFiles.value[fallbackFile] === undefined) return
+        createEditorView(fallbackFile)
+        updateLocalCursor(0, 0)
+      })
+    }
+  }
+  docHandle.on('change', handleChange)
+  removeDocChangeListener = () => docHandle?.off('change', handleChange)
+}
+
+function projectAt(heads?: ReturnType<RepoDocHandle<ProjectData>['heads']>) {
+  const handle = heads ? docHandle!.view(heads) : docHandle!
+  return { doc: handle.doc()!, heads: handle.heads() }
+}
+
 async function initEditor() {
   const id = getDocIdFromUrl()
   const documentUrl = `automerge:${id ?? ''}`
@@ -996,7 +1076,6 @@ async function initEditor() {
     editorLoadFailed.value = true
     return
   }
-  
   docId.value = id
   loadPanelLayout(id)
   const signal = editorLoad.signal
@@ -1012,47 +1091,8 @@ async function initEditor() {
         throw error
       }
     }
-    const path = usesProjectLinks ? `/proyectos/${id}/sync` : ''
-    const networkAdapter = new BrowserWebSocketClientAdapter(webSocketUrl(path))
-    repo = new Repo({ network: [networkAdapter] })
-    await waitForSyncPeer(networkAdapter, signal)
-    docHandle = await repo.find<ProjectData>(documentUrl, { signal })
-    signal.throwIfAborted()
-
-    // La selección de archivo es local a esta pantalla, no se comparte por Automerge.
-    const initDoc = docHandle.doc()
-    if (initDoc?.files) {
-      projectFiles.value = { ...initDoc.files }
-      activeFile.value = initDoc.files['main.tex'] !== undefined
-        ? 'main.tex'
-        : Object.keys(initDoc.files)[0] ?? 'main.tex'
-      currentDoc.value = initDoc
-    }
-
-    // El plugin aplica transacciones de CodeMirror a Automerge y reconcilia cambios remotos.
-    const handleChange = (payload: any) => {
-      const doc = payload.doc
-      if (!doc?.files) return
-
-      projectFiles.value = { ...doc.files }
-      for (const id of images.keys()) if (!doc[`entry:${id}`]) images.delete(id)
-      currentDoc.value = doc
-      queueMicrotask(refreshCursors)
-
-      if (projectFiles.value[activeFile.value] === undefined) {
-        const fallbackFile = projectFiles.value['main.tex'] !== undefined
-          ? 'main.tex'
-          : Object.keys(projectFiles.value)[0] ?? 'main.tex'
-        activeFile.value = fallbackFile
-        queueMicrotask(() => {
-          if (activeFile.value !== fallbackFile || projectFiles.value[fallbackFile] === undefined) return
-          createEditorView(fallbackFile)
-          updateLocalCursor(0, 0)
-        })
-      }
-    }
-    docHandle.on('change', handleChange)
-    removeDocChangeListener = () => docHandle?.off('change', handleChange)
+    if (readOnly.value) await readLive(id, signal)
+    else await syncEditor(id, signal)
 
     if (!editor.value) {
       throw new Error('No se encontró el contenedor del editor')
@@ -1158,6 +1198,14 @@ onMounted(() => {
             <path :d="filesSidebarCollapsed ? 'M14 9l3 3-3 3' : 'M17 9l-3 3 3 3'" />
           </svg>
         </button>
+        <button v-if="usesProjectLinks && editorReady && !readOnly" class="btn btn-small btn-secondary"
+          aria-label="Historial" title="Historial de versiones" @click="historyOpen = true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 4v6h6M3 10a9 9 0 1 1 2 8M12 7v5l4 2"/>
+          </svg>
+        </button>
+        <ProjectHistory v-if="historyOpen && !readOnly" :project="docId" :author="currentUserName" :project-at="projectAt"
+          @close="historyOpen = false" />
         <span v-if="!usesProjectLinks" class="doc-id">Documento: {{ docId }}</span>
         <div v-else-if="editorReady" class="share-links">
           <details ref="shareMenu" @keydown.esc="closeShareMenu">

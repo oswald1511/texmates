@@ -49,12 +49,13 @@ const wsServer = new WebSocketServer({
   ...(isTest ? { maxPayload: 4 * 1024 * 1024 } : {}),
 })
 const presenceServer = new WebSocketServer({ noServer: true, maxPayload: 4096 })
+const readers = new WebSocketServer({ noServer: true, maxPayload: 1024 })
 const scopedAdapter = useProjectLinks ? new ProjectWebSocket(wsServer) : null
 const wss = scopedAdapter ?? new NodeWSServerAdapter(wsServer)
 setupPresence(presenceServer)
 
 function closeTestConnections(code: number, reason: string) {
-  for (const server of [wsServer, presenceServer]) {
+  for (const server of [wsServer, presenceServer, readers]) {
     for (const client of server.clients) client.close(code, reason)
   }
 }
@@ -120,11 +121,12 @@ httpServer.on('upgrade', (request, socket, head) => {
   const path = (request.url ?? '/').split('?', 1)[0]
   const route = projectLinks ? projectPath(path) : null
   const grant = route && route.action !== 'acceso' && projectLinks?.authorize(request, route.id)
-  if ((testAccess && !testAccess.allowsUpgrade(request)) || (projectLinks && !grant)) {
+  if ((testAccess && !testAccess.allowsUpgrade(request)) || (projectLinks && !grant)
+    || (route?.action === 'sync' && (!grant || grant.role !== 'edit'))) {
     socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
     return
   }
-  if (isTest && (limitedStorage?.failure || wsServer.clients.size + presenceServer.clients.size >= connectionLimit)) {
+  if (isTest && (limitedStorage?.failure || wsServer.clients.size + presenceServer.clients.size + readers.clients.size >= connectionLimit)) {
     socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
     return
   }
@@ -141,11 +143,18 @@ httpServer.on('upgrade', (request, socket, head) => {
     }
   }
   if (route?.action === 'presence' && grant) request.url = `/presence?doc=${grant.id}`
-  if (path === '/presence' || route?.action === 'presence') {
+  if (route?.action === 'lectura' && grant && projectLinks) {
+    readers.handleUpgrade(request, socket, head, ws => {
+      ws.on('error', () => ws.terminate())
+      void projectLinks.watch(grant.id, ws).catch(() => ws.close(1011, 'Documento no disponible'))
+    })
+  } else if (path === '/presence' || route?.action === 'presence') {
     presenceServer.handleUpgrade(request, socket, head, ws => {
       presenceServer.emit('connection', ws, request)
     })
   } else if (path === (testAccess ? '/sync' : '/') || route?.action === 'sync') {
+    // Una pestaña abierta puede reconectarse sin volver a pedir /acceso.
+    if (grant && projectLinks) void projectLinks.track(grant.id).catch(() => socket.destroy())
     wsServer.handleUpgrade(request, socket, head, ws => {
       if (grant) scopedAdapter?.authorize(ws, grant)
       wsServer.emit('connection', ws, request)

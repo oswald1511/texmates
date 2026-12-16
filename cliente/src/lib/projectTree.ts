@@ -49,7 +49,7 @@ export async function imageRequest(project: string, id: string, file?: File) {
     body: file,
   })
   if (!response.ok) throw new Error(response.status === 413
-    ? 'Límite de imágenes: 5 MB por archivo y 25 MB por proyecto.'
+    ? 'Límite de imágenes: 5 MB por archivo, 25 MB activos y 50 MB en el historial.'
     : response.status === 415 ? 'La imagen debe ser PNG o JPG.' : 'No se pudo guardar el cambio. Volvé a intentar.')
   return file ? (await response.json()).id as string : ''
 }

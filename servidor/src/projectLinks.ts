@@ -3,12 +3,14 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { dirname } from 'node:path'
 import type { Repo } from '@automerge/automerge-repo'
-import { projectImage } from './projectImages.js'
+import { imageIds, projectImage } from './projectImages.js'
+import { openHistory } from './history.js'
+import type { WebSocket } from 'ws'
 
 export type ProjectGrant = { id: string; role: 'edit' | 'view' }
 type ProjectKeys = { editHash: string; view: string }
 const tokenFormat = /^[A-Za-z0-9_-]{43}$/
-const projectRoute = /^\/proyectos\/([1-9A-HJ-NP-Za-km-z]{1,64})\/(acceso|sync|presence)$/
+const projectRoute = /^\/proyectos\/([1-9A-HJ-NP-Za-km-z]{1,64})\/(acceso|sync|presence|lectura|historial)$/
 const maxProjects = 30
 
 export function projectPath(path: string) {
@@ -54,6 +56,18 @@ export async function createProjectLinks(repo: Repo, origin: string, file: strin
   const allowCreate = rateLimit(4)
   const allowLogin = rateLimit(120)
   const allowUpload = rateLimit(60)
+  const allowVersion = rateLimit(60)
+  const histories = new Map<string, ReturnType<typeof openHistory>>()
+  const directory = (id: string) => `${file}.imagenes/${hash(id).toString('hex')}`
+  function history(id: string) {
+    let pending = histories.get(id)
+    if (!pending) {
+      pending = openHistory(repo, id, `${file}.${hash(id).toString('hex')}.versiones`, directory(id))
+      histories.set(id, pending)
+      pending.catch(() => histories.delete(id))
+    }
+    return pending
+  }
   let queue = Promise.resolve()
 
   function grant(id: string, token: string): ProjectGrant | null {
@@ -108,6 +122,17 @@ export async function createProjectLinks(repo: Repo, origin: string, file: strin
   }
 
   async function handleRequest(req: IncomingMessage, res: ServerResponse) {
+    const route = projectPath(req.url ?? '')
+    if (route?.action === 'historial') {
+      res.setHeader('Cache-Control', 'no-store')
+      const token = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1] ?? ''
+      if (grant(route.id, token)?.role !== 'edit' || hasGrant(req, route.id)?.role !== 'edit'
+        || (req.method !== 'GET' && req.headers.origin !== origin)) res.writeHead(403).end()
+      else if (req.method === 'POST' && !allowVersion()) res.writeHead(429).end()
+      else if (storageStatus() !== 204) res.writeHead(storageStatus()).end()
+      else await (await history(route.id)).request(req, res)
+      return true
+    }
     const image = /^\/proyectos\/([1-9A-HJ-NP-Za-km-z]{1,64})\/imagenes(?:\/([a-f0-9]{32}\.(?:png|jpg)))?$/.exec(req.url ?? '')
     if (image) {
       res.setHeader('Cache-Control', 'no-store')
@@ -120,11 +145,20 @@ export async function createProjectLinks(repo: Repo, origin: string, file: strin
       } else if (write && !allowUpload()) {
         res.writeHead(429).end()
       } else {
-        await projectImage(req, res, `${file}.imagenes/${hash(id).toString('hex')}`, image[2])
+        const state = await history(id)
+        const serve = async () => {
+          const active = imageIds(state.current())
+          if (access.role === 'view' && !active.includes(image[2])) {
+            res.writeHead(403).end()
+            return
+          }
+          await projectImage(req, res, directory(id), active, write ? state.archived() : new Set(), state.removeImage, image[2])
+        }
+        if (write) await state.serialize(serve)
+        else await serve()
       }
       return true
     }
-    const route = projectPath(req.url ?? '')
     const createProject = req.url === '/proyectos'
     if (!createProject && route?.action !== 'acceso') return false
     res.setHeader('Cache-Control', 'no-store')
@@ -158,6 +192,7 @@ export async function createProjectLinks(repo: Repo, origin: string, file: strin
       res.writeHead(status).end()
       return true
     }
+    await history(route.id)
     res.setHeader('Set-Cookie', [
       `texmates_document=${token}; Path=/proyectos/${route.id}/${cookieFlags}`,
       assetCookie,
@@ -171,6 +206,8 @@ export async function createProjectLinks(repo: Repo, origin: string, file: strin
 
   return {
     handleRequest,
+    watch: async (id: string, socket: WebSocket) => (await history(id)).watch(socket),
+    track: (id: string) => history(id),
     hasAssets: (req: IncomingMessage) => timingSafeEqual(hash(readCookie(req, 'texmates_assets')), assetHash),
     authorize: (req: IncomingMessage, id: string) => req.headers.origin === origin ? hasGrant(req, id) : null,
   }
