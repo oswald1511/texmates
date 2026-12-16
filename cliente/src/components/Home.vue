@@ -223,7 +223,7 @@ function copiarId() {
 
 .pitch { max-width:420px }
 .pitch img { display:block; width:116px; height:auto; margin-bottom:20px; box-sizing:border-box }
-:root[data-theme="light"] .pitch img { background:#121925; padding:10px; border-radius:16px }
+:root[data-theme="light"] .pitch img { content:url('/texmates-claro.webp') }
 h1 span { color:var(--accent) }
 
 .home-main {
