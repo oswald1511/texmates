@@ -6,14 +6,20 @@
   <title>Texmates — vista previa de paleta</title>
   <style>
     :root {
-      --fondo: #090a13;
-      --panel: #151321;
-      --panel-alto: #1d192c;
-      --texto: #f6f4fa;
-      --secundario: #a5a1b5;
-      --acento: #ff2d65;
-      --borde: #30293f;
-      --violeta: #7b4cc0;
+      color-scheme: dark;
+      --fondo: #121925;
+      --panel: #1A2332;
+      --panel-alto: #222E41;
+      --texto: #F8F9FC;
+      --secundario: #A3AFC2;
+      --acento: #5549E8;
+      --borde: #304057;
+      --violeta: #B0ABFF;
+      --ambar: #FFAD0A;
+      --miel: #FFC757;
+      --ok: #65DBB4;
+      --error: #FF9B95;
+      --seleccion: #302F61;
       font-family: "Segoe UI", system-ui, sans-serif;
       color: var(--texto);
       background: var(--fondo);
@@ -21,75 +27,154 @@
     * { box-sizing: border-box; }
     body { margin: 0; }
     button, input { font: inherit; }
-    button { cursor: default; }
+    :root.claro {
+      color-scheme:light;
+      --fondo:#F4F6FA; --panel:#FFFFFF; --panel-alto:#E8EDF6; --borde:#CBD5E4;
+      --texto:#121925; --secundario:#50617A; --violeta:#4538CA; --miel:#915300;
+      --ok:#116950; --error:#B6313D; --seleccion:#E4E2FF;
+    }
+    button { cursor:pointer; color:inherit; transition:filter .15s ease-out }
+    button:hover { filter:brightness(1.13) }
+    :focus-visible { outline:2px solid var(--violeta); outline-offset:2px }
+    [hidden] { display:none!important }
     .page { max-width: 1320px; margin: auto; padding: 44px 32px 80px; }
-    .eyebrow { color: var(--acento); text-transform: uppercase; letter-spacing: .18em; font-size: 11px; font-weight: 700; }
+    .eyebrow { color: var(--violeta); text-transform: uppercase; letter-spacing: .18em; font-size: 11px; font-weight: 700; }
     h1 { font-size: clamp(32px, 4vw, 52px); letter-spacing: -.05em; margin: 10px 0; }
     .intro { color: var(--secundario); line-height: 1.6; max-width: 670px; margin: 0 0 30px; }
-    .swatches { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 10px; margin-bottom: 50px; }
+    .swatches { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 10px; margin-bottom: 24px; }
     .swatch { border: 1px solid var(--borde); border-radius: 12px; overflow: hidden; background: var(--panel); min-width: 0; }
-    .color { height: 76px; background: var(--sample); border-bottom: 1px solid #ffffff1c; }
+    .color { display:block; height: 56px; background: var(--sample); border-bottom: 1px solid var(--borde); }
+    .swatch { padding:0; text-align:left }
+    .swatch:hover { border-color:var(--violeta) }
     .swatch small, .swatch code { display: block; padding: 0 12px; }
     .swatch small { color: var(--secundario); padding-top: 12px; font-size: 12px; }
     .swatch code { padding-top: 4px; padding-bottom: 14px; font-size: 12px; white-space: nowrap; }
-    .examples { display: grid; grid-template-columns: minmax(270px, .85fr) minmax(0, 1.65fr); gap: 22px; align-items: start; }
+    .examples { font-size:14px }
     h2 { font-size: 16px; font-weight: 600; margin: 0 0 14px; }
-    .mock { border: 1px solid var(--borde); border-radius: 16px; overflow: hidden; box-shadow: 0 20px 80px #0006; }
-    .home { position: relative; min-height: 450px; padding: 36px 32px; background: radial-gradient(ellipse 85% 65% at 50% 40%, #38204c 0%, #1a102b 48%, var(--fondo) 100%); }
+    .mock { border: 1px solid var(--borde); border-radius: 16px; overflow: hidden; box-shadow: 0 16px 48px #07112020; }
+    .home { padding:56px 8%; min-height:470px; display:grid; grid-template-columns:1fr 1fr; gap:8%; align-items:center;
+      background:linear-gradient(90deg,var(--borde) 1px,transparent 1px),linear-gradient(var(--borde) 1px,transparent 1px);
+      background-size:64px 64px }
     .brand { font-size: 15px; font-weight: 750; letter-spacing: -.03em; }
-    .brand::before { content: "✦"; color: var(--acento); margin-right: 8px; }
-    .home-main { max-width: 330px; margin: 58px auto 0; }
+    .home-main { max-width: 420px; }
     .home-main .kicker { color: var(--secundario); font-size: 12px; }
-    .home-main h3 { font-size: 32px; line-height: 1.1; letter-spacing: -.045em; margin: 10px 0 12px; }
+    .home-main h3 { font-size:clamp(36px,5vw,68px); line-height: 1.02; letter-spacing: -.045em; margin: 16px 0; }
     .home-main p { font-size: 13px; color: var(--secundario); line-height: 1.5; }
-    .primary { border: 1px solid var(--acento); border-radius: 8px; color: white; background: var(--acento); font-weight: 650; padding: 10px 16px; box-shadow: 0 6px 24px #ff2d6533; }
+    .primary { border: 1px solid var(--acento); border-radius: 8px; color: white; background: var(--acento); font-weight: 650; padding: 10px 16px; }
     .secondary { border: 1px solid var(--borde); border-radius: 8px; color: var(--texto); background: var(--panel-alto); padding: 9px 13px; }
-    .home-main .primary { margin: 22px 0 20px; }
-    .join { padding-top: 16px; border-top: 1px solid #ffffff20; display: flex; gap: 8px; }
-    .join input { min-width: 0; flex: 1; padding: 9px; border: 1px solid var(--borde); border-radius: 8px; background: var(--panel); color: var(--texto); font-size: 12px; }
-    .join input::placeholder { color: var(--secundario); }
     .editor { min-height: 450px; background: var(--fondo); }
-    .toolbar { height: 55px; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 0 14px; background: #100e1b; border-bottom: 1px solid var(--borde); font-size: 12px; }
+    .toolbar { min-height: 60px; display: flex; flex-wrap:wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 14px; background: var(--panel); border-bottom: 1px solid var(--borde); font-size: 12px; }
     .toolbar .left, .toolbar .right { display: flex; align-items: center; gap: 8px; }
-    .toolbar button { font-size: 11px; }
+    .toolbar button { font-size: 12px; }
+    .toolbar .primary { background:var(--ambar); border-color:var(--ambar); color:#121925 }
     .toolbar .files-toggle { width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; padding: 0; }
     .files-toggle svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
     .share svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; vertical-align: -2px; margin-right: 5px; }
-    .status { color: #65d5ad; white-space: nowrap; }
-    .panels { display: grid; grid-template-columns: 194px minmax(0, 1fr) minmax(0, 1fr); min-height: 395px; }
+    .presence { display: flex; align-items: center; gap: 4px; margin-left: 4px; }
+    .presence-avatar { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; flex: none; border-radius: 50%; border: 2px solid var(--panel); background:var(--acento); color: #fff; font-size: 10px; font-weight: 700; letter-spacing: .02em; }
+    .presence-avatar + span { margin-left:-10px; background:#087f67 }
+    .presence-avatar:last-child { background:#b45412 }
+    .panels { display: grid; grid-template-columns: 208px minmax(0, 1.1fr) minmax(0, 1fr); min-height: 440px; }
+    .panels.sin-archivos { grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) }
+    .panels.sin-pdf { grid-template-columns:208px minmax(0,1fr) }
+    .panels.sin-archivos.sin-pdf { grid-template-columns:1fr }
     .panels > div + div { border-left: 1px solid var(--borde); }
     .panel-head { padding: 12px; background: var(--panel); border-bottom: 1px solid var(--borde); font-size: 12px; font-weight: 600; }
-    .files-head { height: 42px; display: flex; align-items: center; justify-content: flex-end; padding: 4px 10px; }
+    .files-head { height: 42px; display: flex; align-items: center; justify-content: space-between; padding: 4px 10px; }
     .files-head button { width: 28px; height: 28px; display: inline-flex; justify-content: center; align-items: center; padding: 0; font-size: 19px; line-height: 1; }
     .file-tree { padding: 10px 7px; font-size: 11px; }
     .tree-level { margin-left: 12px; padding-left: 8px; border-left: 1px solid var(--borde); }
     .tree-row { min-width: 0; display: flex; align-items: center; gap: 5px; padding: 7px 6px; border-radius: 5px; color: var(--secundario); white-space: nowrap; }
-    .tree-row.selected { background: #ff2d651c; color: #ff9bb5; }
+    .tree-row { width:100%; border:0; background:transparent; cursor:pointer; font-size:12px }
+    .tree-row:hover { background:var(--panel-alto) }
+    .tree-row.selected { background:var(--seleccion); color:var(--violeta); font-weight:600 }
     .tree-row.folder { color: var(--texto); }
     .tree-caret { color: var(--secundario); width: 9px; flex: none; font-size: 10px; }
-    .tree-icon { color: #c5a2ff; flex: none; }
-    .tree-row.selected .tree-icon { color: #ff9bb5; }
+    .tree-icon { color:var(--violeta); flex: none; }
     .tree-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-    .code { padding: 18px 10px; font: 12px/1.8 Consolas, monospace; white-space: pre; overflow: hidden; color: #e9dfef; }
-    .line { color: #706b83; user-select: none; }
-    .command { color: #ff8daa; }
-    .brace { color: #c2a1ff; }
-    .paper-wrap { padding: 22px 16px; background: #1a1726; min-height: 353px; }
-    .paper { max-width: 210px; min-height: 290px; margin: auto; padding: 35px 24px; background: #fff; color: #24212a; box-shadow: 0 8px 28px #0009; font: 10px/1.5 Georgia, serif; }
+    .code { padding: 18px 12px; font: 14px/1.9 Consolas, monospace; white-space:pre; overflow:auto; flex:1; min-height:276px }
+    .line { color:var(--secundario); user-select:none; display:inline-block; width:3ch }
+    .command { color:var(--violeta) }
+    .brace { color:var(--miel) }
+     .pdf-toolbar { height: 42px; display: flex; align-items: center; justify-content: flex-start; gap: 5px; padding: 5px 8px; background: var(--panel); border-bottom: 1px solid var(--borde); }
+    .pdf-toolbar button { height: 28px; border: 1px solid var(--borde); border-radius: 6px; background: var(--panel-alto); color: var(--texto); font-size: 11px; }
+    .pdf-toolbar svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+    .zoom-control { display: inline-flex; align-items: center; height: 28px; border: 1px solid var(--borde); border-radius: 6px; background: var(--panel-alto); font-variant-numeric: tabular-nums; }
+    .pdf-toolbar .zoom-control button { width: 26px; height: 26px; border: 0; border-radius: 0; background: none; font-size: 16px; line-height: 1; padding: 0; }
+    .zoom-control button:first-child { border-right: 1px solid var(--borde); }
+    .zoom-control button:last-child { border-left: 1px solid var(--borde); }
+    .zoom-value { min-width: 44px; text-align: center; white-space: nowrap; font-size: 11px; }
+     .pdf-page-control { display: inline-flex; align-items: center; height: 28px; font-size: 11px; font-variant-numeric: tabular-nums; }
+     .pdf-page-number { min-width: 34px; padding: 0 5px; text-align: center; white-space: nowrap; background:var(--panel-alto); border: 1px solid var(--borde); border-radius: 3px; line-height: 25px; }
+     .pdf-page-total { color: var(--secundario); margin-left: 2px; }
+     .pdf-page-arrows { display: inline-flex; gap: 2px; order: -1; }
+     .pdf-toolbar .pdf-page-arrows button { width: 20px; height: 28px; border: 0; border-radius: 3px; background: transparent; color: var(--texto); font-size: 17px; line-height: 20px; padding: 0; }
+     .pdf-toolbar .pdf-page-arrows button:hover { background: var(--panel-alto); }
+     .pdf-divider { height: 24px; width: 1px; margin: 0 3px; background: var(--borde); }
+    .pdf-toolbar .download-button { display: inline-flex; align-items: center; justify-content: center; width: 30px; padding: 0; }
+    .paper-wrap { padding: 20px 16px; background:var(--panel-alto); height:420px; overflow:auto }
+    .paper { width:278px; min-height:380px; margin:auto; padding:38px 28px; background:#fff; color:#121925; box-shadow:0 4px 15px #0002; font:12px/1.5 Georgia,serif }
     .paper strong { display: block; text-align: center; font-size: 16px; margin-bottom: 16px; }
     .note { margin-top: 22px; font-size: 12px; color: var(--secundario); }
+    header,nav,.bar,.actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap }
+    header,.bar { justify-content:space-between }
+    header { margin-bottom:16px }
+    nav { margin-bottom:14px }
+    nav button,.bar button,.close { border:0; padding:8px 12px; border-radius:7px; background:none; color:var(--secundario); font-size:13px; font-weight:600 }
+    nav button[aria-pressed=true],nav button:hover,.bar button:hover,.close:hover { color:var(--violeta); background:var(--seleccion) }
+    .bar { padding:6px 12px; background:var(--panel); border-top:1px solid var(--borde); font-size:12px }
+    .card,dialog { border-radius:16px; background:var(--panel); border:1px solid var(--borde); color:var(--texto); padding:26px; font-size:14px }
+    dialog { width:min(448px,94vw); box-shadow:0 16px 64px #03071266 }
+    dialog::backdrop { background:#050b17aa; backdrop-filter:blur(4px) }
+    .close { float:right; font-size:20px; margin:-8px -8px 0 0 }
+    .card h2,dialog h2 { font-size:21px }
+    input,select { display:block; width:100%; padding:11px; margin:8px 0 18px; font:inherit; color:inherit; background:var(--fondo); border:1px solid var(--borde); border-radius:8px }
+    .actions { margin-top:18px }
+    .actions button { flex:auto }
+    .colors { display:flex; gap:12px; margin:12px 0 22px }
+    .colors button { border:0; border-radius:50%; width:34px; height:34px; color:white }
+    .colors button[aria-pressed=true] { outline:2px solid var(--texto); outline-offset:3px }
+    .source { display:flex; flex-direction:column; min-width:0 }
+    .source .panel-head { height:42px; white-space:nowrap; text-overflow:ellipsis; overflow:hidden }
+    .cursor { border-left:2px solid var(--ok); position:relative }
+    .cursor::after { content:"María"; position:absolute; bottom:100%; left:-2px; background:var(--ok); color:var(--fondo); padding:2px 5px; font:600 10px system-ui; border-radius:4px 4px 4px 0 }
+    .status { color:var(--ok) }
+    .alert { color:var(--error)!important }
+    .pdf-toolbar .download-button { margin-left:auto }
+    .paper svg { width:100%; margin-top:18px }
+    .paper small { display:block; text-align:center }
+    .muted,dialog p { color:var(--secundario); line-height:1.6 }
+    .samples { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr)); gap:16px }
+    .samples .card { min-width:0 }
+    .samples p { line-height:1.55 }
+    .history-row { padding:12px; border-left:3px solid var(--violeta); background:var(--fondo); margin:8px 0; overflow-wrap:anywhere }
+    .history-row small { display:block; margin-top:6px; color:var(--secundario) }
+    #notice { font-size:13px; color:var(--ok); margin-left:auto }
+    #report { margin:0; padding:12px; background:var(--panel); font:12px/1.7 Consolas,monospace; white-space:pre-wrap; overflow-wrap:anywhere }
+    #theme { font-size:13px }
+    #title { max-width:240px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
     @media (max-width: 1000px) {
-      .examples { grid-template-columns: 1fr; }
       .swatches { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      .panels,.panels.sin-pdf { grid-template-columns:194px minmax(0,1fr) }
+      .panels.sin-archivos { grid-template-columns:1fr }
+      .panels > .preview-panel { grid-column:1/-1; border-left:0; border-top:1px solid var(--borde) }
+      .home { grid-template-columns:1fr; gap:24px; padding:32px }
+      .home > * { width:100%; max-width:460px; margin:auto }
     }
     @media (max-width: 600px) {
       .page { padding: 24px 16px 50px; }
       .swatches { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .toolbar { height: auto; min-height: 55px; flex-wrap: wrap; padding: 9px 12px; }
       .toolbar .right { flex-wrap: wrap; justify-content: flex-end; }
-      .toolbar .status { display: none; }
-      .panels { grid-template-columns: 132px minmax(0, 1fr); }
-      .panels > div:last-child { display: none; }
+      .panels,.panels.sin-pdf { grid-template-columns:minmax(0,1fr) }
+      .file-tree { max-height:150px; overflow:auto }
+      .home { padding:22px 14px }
+      .card { padding:16px }
+      .toolbar .right { justify-content:flex-start }
+      .code { font-size:12px }
+      .pdf-toolbar { flex-wrap:wrap; height:auto }
+      .paper-wrap { padding:12px 4px }
+      #notice { margin:0 }
       .file-tree { padding-inline: 3px; }
       .tree-level { margin-left: 7px; padding-left: 4px; }
       .tree-row { padding-inline: 3px; }
@@ -98,42 +183,53 @@
 </head>
 <body>
   <main class="page">
-    <div class="eyebrow">Propuesta visual · sin cambios en la aplicación</div>
-    <h1>Paleta para Texmates</h1>
-    <p class="intro">Basada en tu referencia: oscuridad, luz violeta ambiental y acento rosa. Sin esfera. Es una maqueta estática: los botones y el editor de abajo no están conectados a la app.</p>
-    <section class="swatches" aria-label="Colores propuestos">
-      <div class="swatch" style="--sample:#090a13"><div class="color"></div><small>Fondo</small><code>#090A13</code></div>
-      <div class="swatch" style="--sample:#151321"><div class="color"></div><small>Paneles</small><code>#151321</code></div>
-      <div class="swatch" style="--sample:#1d192c"><div class="color"></div><small>Panel elevado</small><code>#1D192C</code></div>
-      <div class="swatch" style="--sample:#f6f4fa"><div class="color"></div><small>Texto</small><code>#F6F4FA</code></div>
-      <div class="swatch" style="--sample:#a5a1b5"><div class="color"></div><small>Secundario</small><code>#A5A1B5</code></div>
-      <div class="swatch" style="--sample:#ff2d65"><div class="color"></div><small>Acento</small><code>#FF2D65</code></div>
-      <div class="swatch" style="--sample:#30293f"><div class="color"></div><small>Bordes</small><code>#30293F</code></div>
-    </section>
+    <header><div class="eyebrow">Texmates · Laboratorio de diseño</div><button class="secondary" id="theme">Modo claro</button></header>
+    <h1>Paleta de Texmates</h1>
+    <p class="intro">Índigo para elegir y editar. Ámbar para compilar. Tocá una muestra para copiar su código.</p>
+    <section class="swatches" aria-label="Colores propuestos"></section>
+    <nav aria-label="Vistas de la demo">
+      <button data-view="editor" aria-pressed="true">Editor</button>
+      <button data-view="inicio">Inicio</button>
+      <button data-view="componentes">Componentes</button>
+      <button data-open="profile">Mi perfil</button>
+      <span id="notice" role="status"></span>
+    </nav>
     <div class="examples">
-      <section>
-        <h2>Inicio — ambiente violeta, sin esfera</h2>
+      <section id="inicio" hidden>
         <div class="mock home">
-          <div class="brand">texmates</div>
           <div class="home-main">
             <div class="kicker">ESCRIBÍ EN COMPAÑÍA</div>
-            <h3>Una idea, muchas manos.</h3>
+            <h3>Una idea,<br><span style="color:var(--violeta)">muchas manos.</span></h3>
             <p>Documentos LaTeX para crear y editar con tus compañeros en tiempo real.</p>
-            <button class="primary">Crear documento →</button>
-            <div class="join"><input aria-label="ID del documento" placeholder="ID del documento"><button class="secondary">Unirse</button></div>
           </div>
+          <form class="card" id="create">
+            <h2>Crear nuevo documento</h2>
+            <label>Nombre del proyecto<input required maxlength="80" placeholder="Trabajo práctico" id="project"></label>
+            <button class="primary">Crear documento →</button>
+            <p class="muted">Vas a abrir un proyecto de ejemplo con el nombre que elijas.</p>
+          </form>
         </div>
       </section>
-      <section>
-        <h2>Editor — el color acompaña, el contenido manda</h2>
+      <section id="editor">
         <div class="mock editor">
           <div class="toolbar">
             <div class="left"><button class="secondary files-toggle" type="button" aria-label="Ocultar archivos" title="Ocultar archivos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5a2 2 0 0 1 2-2h5l2 2H19a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></button></div>
-            <div class="right"><button class="secondary share" type="button" title="En la app copiaría el enlace del documento"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>Compartir</button><button class="primary">Compilar PDF</button><button class="secondary">Ocultar Preview</button><span class="status">● Conectado</span></div>
+            <strong id="title">Física I · Oscilaciones</strong>
+            <div class="right">
+              <button class="secondary" data-open="history">Historial</button>
+              <button class="secondary share" type="button" title="En la app copiaría el enlace del documento"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>Compartir</button>
+              <button class="primary">Compilar PDF</button>
+              <button class="secondary" id="preview">Ocultar PDF</button>
+              <div class="presence" role="group" aria-label="Participantes">
+                <span class="presence-avatar" role="img" aria-label="Oswaldo" title="Oswaldo">OS</span>
+                <span class="presence-avatar" role="img" aria-label="María" title="María">MA</span>
+                <span class="presence-avatar" role="img" aria-label="Lucas" title="Lucas">LU</span>
+              </div>
+            </div>
           </div>
           <div class="panels">
             <div>
-              <div class="panel-head files-head"><button class="secondary" type="button" aria-label="Agregar archivo o carpeta" title="Agregar archivo o carpeta">+</button></div>
+              <div class="panel-head files-head">Archivos<button class="secondary" data-open="newFile" type="button" aria-label="Agregar archivo" title="Agregar archivo">+</button></div>
               <div class="file-tree">
                 <div class="tree-row selected"><span class="tree-caret"></span><span class="tree-icon">▤</span><span class="tree-name">main.tex</span></div>
                 <div class="tree-row folder"><span class="tree-caret">⌄</span><span class="tree-icon">▱</span><span class="tree-name">capítulos</span></div>
@@ -148,18 +244,341 @@
                 <div class="tree-row"><span class="tree-caret"></span><span class="tree-icon">▤</span><span class="tree-name">referencias.bib</span></div>
               </div>
             </div>
-            <div><div class="panel-head">Editor LaTeX: main.tex</div><div class="code"><span class="line">1  </span><span class="command">\documentclass</span><span class="brace">{article}</span>
-<span class="line">2  </span><span class="command">\begin</span><span class="brace">{document}</span>
-<span class="line">3  </span>
-<span class="line">4  </span>  Hola, mundo.
-<span class="line">5  </span>
-<span class="line">6  </span><span class="command">\end</span><span class="brace">{document}</span></div></div>
-            <div><div class="panel-head">Vista previa PDF</div><div class="paper-wrap"><div class="paper"><strong>Hola, mundo.</strong>Una vista previa del documento, con el papel blanco como en un PDF real.</div></div></div>
+            <div class="source">
+              <div class="panel-head" id="filename">main.tex</div>
+              <div class="code" tabindex="0" aria-label="Código LaTeX de ejemplo"></div>
+              <div class="bar"><span id="status" class="status" role="status">✓ PDF generado</span>
+                <button id="errors">Simular error</button><button id="log">Log completo</button>
+              </div>
+              <pre id="report" hidden></pre>
+            </div>
+            <div class="preview-panel">
+              <div class="pdf-toolbar" aria-label="Controles de vista previa PDF">
+                 <div class="pdf-page-control" aria-label="Hoja 1 de 3">
+                   <span class="pdf-page-arrows">
+                     <button type="button" aria-label="Hoja anterior" title="Hoja anterior">⌃</button>
+                     <button type="button" aria-label="Hoja siguiente" title="Hoja siguiente">⌄</button>
+                   </span>
+                   <span class="pdf-page-number">1 <span class="pdf-page-total">/ 3</span></span>
+                 </div>
+                 <span class="pdf-divider" aria-hidden="true"></span>
+                 <div class="zoom-control" role="group" aria-label="Zoom">
+                   <button type="button" aria-label="Reducir zoom" title="Reducir zoom">−</button>
+                   <span class="zoom-value">115%</span>
+                   <button type="button" aria-label="Aumentar zoom" title="Aumentar zoom">+</button>
+                 </div>
+                 <button class="download-button" type="button" aria-label="Descargar PDF" title="Descargar PDF">
+                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M4 17v3h16v-3"/></svg>
+                 </button>
+              </div>
+              <div class="paper-wrap"><div class="paper">
+                <strong>Movimiento armónico simple</strong>
+                <small>Laboratorio de Física I</small>
+                <h4>1 &nbsp; Introducción</h4>
+                <p>Estudiamos la posición de una masa unida a un resorte en ausencia de rozamiento.</p>
+                <div style="text-align:center"><i>x(t) = A cos(ωt + φ)</i></div>
+                <svg viewBox="0 0 220 84" aria-label="Gráfico de posición en el tiempo">
+                  <path d="M12 4V78M6 42H215" stroke="currentColor"/>
+                  <path d="M12 10 C37 10 37 74 62 74 S87 10 112 10 S137 74 162 74 S187 10 212 10" fill="none" stroke="var(--acento)" stroke-width="2"/>
+                </svg>
+                <small>Figura 1. Posición en función del tiempo.</small>
+              </div></div>
+            </div>
           </div>
         </div>
       </section>
+      <section id="componentes" class="samples" hidden>
+        <div class="card"><h2>Acciones</h2><p class="muted">El índigo identifica la acción principal de cada formulario.</p>
+          <div class="actions"><button class="primary" data-open="profile">Editar perfil</button><button class="secondary" data-open="history">Ver historial</button></div>
+        </div>
+        <div class="card"><h2>Colaboración</h2><p>Oswaldo, María y Lucas editan juntos.</p>
+          <div class="actions"><button class="secondary" data-open="sharing">Compartir</button><button class="secondary" data-open="welcome">Bienvenida</button></div>
+        </div>
+        <div class="card"><h2>Compilación</h2><p class="status">✓ PDF generado · 3 páginas</p>
+          <p style="color:var(--miel)">△ Referencia sin resolver</p><p class="alert">! Comando desconocido · Línea 8</p>
+          <button class="secondary" id="tryError">Ver error en el editor</button>
+        </div>
+      </section>
     </div>
-    <p class="note">Maqueta estática: «Compartir» representa copiar el enlace del documento; las carpetas y el botón «+» representan una función futura. Todavía no modificamos la app. Las fuentes son las del sistema para no descargar nada.</p>
+    <p class="note">Demo local · Los archivos, la colaboración y la compilación son simulados. Al recargar se restablece el ejemplo.</p>
   </main>
+  <dialog id="profile">
+    <button class="close" aria-label="Cerrar">×</button>
+    <form><h2>Tu perfil</h2>
+      <label>Nombre:<input id="person" required maxlength="32" placeholder="Ramón" value="Oswaldo"></label>
+      Color:<div class="colors"></div>
+      <button class="primary">Guardar cambios</button>
+    </form>
+  </dialog>
+  <dialog id="history"><button class="close" aria-label="Cerrar">×</button>
+    <h2>Historial de versiones</h2>
+    <div class="history-row">Recuperación: método.tex<small>María · 16:42</small></div>
+    <div class="history-row">Antes de eliminar: método.tex<small>Lucas · 16:39</small></div>
+    <div class="history-row">Primera entrega<small>Oswaldo · 16:05</small></div>
+    <details><summary>Comparar con la primera entrega</summary><p class="alert">− Movimiento periódico</p><p class="status">+ Movimiento armónico simple</p></details>
+  </dialog>
+  <dialog id="sharing"><button class="close" aria-label="Cerrar">×</button>
+    <h2>Compartir proyecto</h2><p>Elegí qué podrán hacer tus compañeros.</p>
+    <label>Permiso<select><option>Editar</option><option>Solo ver</option></select></label>
+    <p class="muted">Enlace de ejemplo · No da acceso a ningún proyecto.</p>
+    <button class="primary" id="copyLink">Copiar enlace de ejemplo</button>
+  </dialog>
+  <dialog id="newFile"><button class="close" aria-label="Cerrar">×</button>
+    <form><h2>Nuevo archivo</h2><label>Nombre<input placeholder="resultados.tex" required maxlength="40" pattern="[^/]+"></label>
+      <button class="primary">Crear archivo</button></form>
+  </dialog>
+  <script>
+    const $ = selector => document.querySelector(selector)
+    const all = selector => [...document.querySelectorAll(selector)]
+    const notice = message => $('#notice').textContent = message
+    async function copy(value) {
+      try {
+        await navigator.clipboard.writeText(value)
+        notice('Copiado: ' + value)
+      } catch { window.prompt('Copiá este valor:', value) }
+    }
+    function palette() {
+      const colors = { fondo:'Fondo', panel:'Panel', 'panel-alto':'Elevado', borde:'Borde',
+        secundario:'Secundario', texto:'Texto', acento:'Índigo', ambar:'Ámbar' }
+      $('.swatches').replaceChildren()
+      for (const [key, name] of Object.entries(colors)) {
+        const hex = getComputedStyle(document.documentElement).getPropertyValue('--' + key).trim()
+        const button = document.createElement('button')
+        button.className = 'swatch'
+        button.style.setProperty('--sample',hex)
+        button.innerHTML = `<span class="color"></span><small>${name}</small><code>${hex}</code>`
+        button.onclick = () => copy(hex)
+        $('.swatches').append(button)
+      }
+    }
+    palette()
+    $('#theme').onclick = () => {
+      const light = document.documentElement.classList.toggle('claro')
+      $('#theme').textContent = light ? 'Modo oscuro' : 'Modo claro'
+      notice('')
+      palette()
+    }
+    function show(view) {
+      all('.examples > section').forEach(section => section.hidden = section.id !== view)
+      all('[data-view]').forEach(button => button.setAttribute('aria-pressed',button.dataset.view === view))
+      notice('')
+    }
+    all('[data-view]').forEach(button => button.onclick = () => show(button.dataset.view))
+    const avatar = $('.presence-avatar')
+    let profileColor = '#5549e8'
+    const colors = { Índigo:profileColor, Verde:'#087f67', Rosa:'#c03862', Azul:'#3465c5', Naranja:'#b45412' }
+    function pick(color) {
+      all('.colors button').forEach(button => {
+        const selected = button.value === color
+        button.setAttribute('aria-pressed',selected)
+        button.textContent = selected ? '✓' : ''
+      })
+    }
+    for (const [name,color] of Object.entries(colors)) {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.title = name
+      button.setAttribute('aria-label',name)
+      button.value = color
+      button.style.background = color
+      button.onclick = () => pick(color)
+      $('.colors').append(button)
+    }
+    function openDialog(id) {
+      if (id === 'welcome' || id === 'profile') {
+        const welcome = id === 'welcome'
+        $('#profile h2').textContent = welcome ? 'Bienvenido a Texmates' : 'Tu perfil'
+        $('#profile .primary').textContent = welcome ? 'Entrar al proyecto' : 'Guardar cambios'
+        $('#person').value = welcome ? '' : avatar.title
+        pick(profileColor)
+        id = 'profile'
+      }
+      $('#'+id).showModal()
+    }
+    all('[data-open]').forEach(button => button.onclick = () => openDialog(button.dataset.open))
+    all('.close').forEach(button => button.onclick = () => button.closest('dialog').close())
+    $('#create').onsubmit = event => {
+      event.preventDefault()
+      openDialog('welcome')
+    }
+    $('#profile form').onsubmit = event => {
+      event.preventDefault()
+      const name = $('#person').value.trim()
+      if (!name) return $('#person').focus()
+      avatar.title = name
+      avatar.setAttribute('aria-label',name)
+      avatar.textContent = name.slice(0,2).toUpperCase()
+      profileColor = $('.colors [aria-pressed=true]').value
+      avatar.style.background = profileColor
+      if (!$('#inicio').hidden) $('#title').textContent = $('#project').value.trim() || 'Sin título'
+      $('#profile').close()
+      show('editor')
+    }
+    $('.share').onclick = () => openDialog('sharing')
+    $('#copyLink').onclick = () => {
+      $('#sharing').close()
+      copy('https://texmates.example/' + ($('#sharing select').selectedIndex ? 'lectura' : 'editar'))
+    }
+
+    const files = new Map([
+      ['main.tex',String.raw`\documentclass{article}
+\usepackage{graphicx}
+\title{Movimiento armónico simple}
+\author{Laboratorio de Física I}
+
+\begin{document}
+  \maketitle
+  \input{capítulos/introducción}
+
+  \[ x(t) = A \cos(\omega t + \phi) \]
+
+  \input{capítulos/método}
+\end{document}`],
+      ['introducción.tex','\\section{Introducción}\nEstudiamos la posición de una masa\nunida a un resorte en ausencia\nde rozamiento.'],
+      ['método.tex','\\section{Método}\nMedimos el período de oscilación.\n\\includegraphics{figuras/diagrama.png}'],
+      ['referencias.bib','@book{fisica,\n  title = {Física universitaria},\n  year = {2021}\n}']
+    ])
+    function selectFile(row, error = false) {
+      const name = row.querySelector('.tree-name').textContent
+      all('.tree-row').forEach(item => item.classList.toggle('selected',item === row))
+      $('#filename').textContent = name
+      const code = $('.code')
+      code.replaceChildren()
+      if (name === 'diagrama.png') {
+        code.append(chart.cloneNode(true))
+        return
+      }
+      files.get(name).split('\n').forEach((line,index) => {
+        const div = document.createElement('div')
+        div.innerHTML = `<span class="line">${index+1}</span>`
+        if (index === 7 && error) {
+          line = line.replace('input','inpt')
+          div.className = 'alert'
+          div.style.background = 'var(--panel-alto)'
+        }
+        for (const token of line.split(/(\\[a-zA-Z]+|[{}])/)) {
+          const span = document.createElement('span')
+          span.className = token.startsWith('\\') ? 'command' : /[{}]/.test(token) ? 'brace' : ''
+          span.textContent = token
+          div.append(span)
+        }
+        if (index === 7 && !error) div.insertAdjacentHTML('beforeend','<span class="cursor"></span>')
+        code.append(div)
+      })
+    }
+    function bindRow(row) {
+      row.tabIndex = 0
+      row.setAttribute('role','button')
+      row.onkeydown = event => {
+        if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); row.click() }
+      }
+      if (row.classList.contains('folder')) {
+        row.setAttribute('aria-expanded','true')
+        row.onclick = () => {
+          const children = row.nextElementSibling
+          children.hidden = !children.hidden
+          row.setAttribute('aria-expanded',!children.hidden)
+          row.querySelector('.tree-caret').textContent = children.hidden ? '›' : '⌄'
+        }
+      } else row.onclick = () => selectFile(row)
+    }
+    const chart = $('.paper svg').cloneNode(true)
+    const main = $('.tree-row')
+    all('.tree-row').forEach(bindRow)
+    selectFile(main)
+    $('#newFile form').onsubmit = event => {
+      event.preventDefault()
+      const input = $('#newFile input')
+      const name = input.value.trim()
+      if (!name || all('.tree-name').some(el => el.textContent === name)) {
+        input.setCustomValidity('Elegí otro nombre.')
+        input.reportValidity()
+        return
+      }
+      files.set(name,'% ' + name + '\n')
+      const row = main.cloneNode(true)
+      row.querySelector('.tree-name').textContent = name
+      bindRow(row)
+      $('.file-tree').append(row)
+      selectFile(row)
+      input.value = ''
+      $('#newFile').close()
+    }
+    $('#newFile input').oninput = event => event.target.setCustomValidity('')
+    $('.files-toggle').onclick = event => {
+      const hidden = $('.panels').classList.toggle('sin-archivos')
+      $('.panels > div').hidden = hidden
+      const label = hidden ? 'Mostrar archivos' : 'Ocultar archivos'
+      event.currentTarget.title = label
+      event.currentTarget.setAttribute('aria-label',label)
+    }
+    $('#preview').onclick = () => {
+      const hidden = $('.panels').classList.toggle('sin-pdf')
+      $('.preview-panel').hidden = hidden
+      $('#preview').textContent = hidden ? 'Mostrar PDF' : 'Ocultar PDF'
+    }
+    const paper = $('.paper')
+    const pages = [paper.innerHTML,
+      '<strong>2. Método</strong>Registramos la duración de diez oscilaciones y calculamos el período medio.<p>T = 2π √(m/k)</p>',
+      '<strong>3. Resultados</strong>El período experimental fue de 1,26 s. Al aumentar la masa, el período también aumentó.']
+    let page = 1, zoom = 115
+    function renderPdf() {
+      $('.pdf-page-number').firstChild.textContent = page + ' '
+      $('.pdf-page-control').setAttribute('aria-label',`Hoja ${page} de 3`)
+      $('.zoom-value').textContent = zoom+'%'
+      paper.innerHTML = pages[page-1]
+      paper.style.zoom = zoom / 115
+      $('.paper-wrap').scrollTop = 0
+    }
+    all('.pdf-page-arrows button').forEach((button,i) => button.onclick = () => {
+      page = Math.min(3,Math.max(1,page+(i ? 1 : -1)))
+      renderPdf()
+    })
+    all('.zoom-control button').forEach((button,i) => button.onclick = () => {
+      zoom = Math.max(55,Math.min(205,zoom+(i ? 10 : -10)))
+      renderPdf()
+    })
+    $('.download-button').onclick = () => notice('Vista simulada: no se genera un archivo real.')
+    let failed = false
+    $('#errors').onclick = () => {
+      failed = true
+      selectFile(main,true)
+      $('#status').textContent = '1 error'
+      $('#status').classList.add('alert')
+      $('#report').hidden = false
+      $('#report').innerHTML = '<button class="secondary alert">main.tex · Línea 8 · Comando desconocido</button>'
+      $('#report button').onclick = () => {
+        selectFile(main,true)
+        $('.code .alert').scrollIntoView({block:'center'})
+      }
+    }
+    $('#tryError').onclick = () => { show('editor'); $('#errors').click() }
+    $('#log').onclick = () => {
+      const report = $('#report')
+      report.hidden = !report.hidden && !report.querySelector('button')
+      report.textContent = 'pdfLaTeX · Simulación\n(./main.tex)\n' + (failed
+        ? '! Undefined control sequence.\nl.8 \\inpt{capítulos/introducción}'
+        : 'Output written on main.pdf (3 pages).')
+    }
+    $('.toolbar .primary').onclick = event => {
+      const button = event.currentTarget
+      button.disabled = true
+      button.textContent = 'Compilando…'
+      $('#status').textContent = 'Procesando…'
+      $('#status').classList.remove('alert')
+      $('#report').hidden = true
+      $('#errors').disabled = true
+      setTimeout(() => {
+        if (failed) selectFile(main)
+        failed = false
+        button.disabled = $('#errors').disabled = false
+        button.textContent = 'Compilar PDF'
+        $('#status').textContent = '✓ PDF generado'
+        if ($('.preview-panel').hidden) $('#preview').click()
+        page = 1
+        renderPdf()
+      },650)
+    }
+  </script>
 </body>
 </html>
