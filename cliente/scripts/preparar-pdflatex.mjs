@@ -3,6 +3,8 @@
 import lz4 from 'lz4js'
 import { createHash } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
+import { promisify } from 'node:util'
+import { brotliCompress, brotliDecompressSync, constants } from 'node:zlib'
 
 const base = new URL('../public/core/busytex/', import.meta.url)
 const source = await readFile(new URL('texlive-basic.js', base), 'utf8')
@@ -70,3 +72,37 @@ const loader = source.replace(metadata, () => JSON.stringify(compact))
 await writeFile(new URL('texlive-pdf.data', base), output)
 await writeFile(new URL('texlive-pdf.js', base), loader)
 console.log(`pdfLaTeX: ${files.length} archivos, ${(output.length / 1048576).toFixed(1)} MiB antes de Brotli.`)
+
+// En pdfLaTeX la segunda pasada ya produce el PDF definitivo si no quedan
+// avisos de referencias pendientes. Conservar las pasadas extra si las pide TeX.
+const pipeline = await readFile(new URL('busytex_pipeline.js', base), 'utf8')
+const optimized = pipeline
+  .replace('nonfinal: pdftex_nonfinal, final: pdftex_final', 'nonfinal: pdftex_final, final: pdftex_final')
+  .replace('const error_messages = is_last_pass ?', 'const error_messages = cmd === final_cmd ?')
+  .replace("'rerunfilecheck',", "'Package rerunfilecheck Warning:',")
+  .replace('Uint8Array.from(Module.HEAPU8.slice(0, this.mem_header_size))', 'Module.HEAPU8.slice(0, this.mem_header_size)')
+  .replace('HEAP32.slice(this.mem_header_size / 4)', 'HEAP32.subarray(this.mem_header_size / 4)')
+if (!optimized.includes('nonfinal: pdftex_final') || !optimized.includes('const error_messages = cmd === final_cmd ?')) {
+  throw new Error('Revisar las pasadas de pdfLaTeX en la nueva versión de BusyTeX.')
+}
+await writeFile(new URL('busytex_pipeline_pdf.js', base), optimized)
+
+// La calidad máxima es cara: pagarla solo cuando cambia el motor o el paquete.
+async function precompress(name, bytes) {
+  const target = new URL(`${name}.pre.br`, base)
+  try {
+    const cached = await readFile(target)
+    if (brotliDecompressSync(cached, { maxOutputLength: bytes.length }).equals(bytes)) return
+  } catch {
+    // Primera preparación o caché interrumpida.
+  }
+  console.log(`Comprimiendo ${name} por única vez para esta versión...`)
+  const compressed = await promisify(brotliCompress)(bytes, {
+    params: { [constants.BROTLI_PARAM_QUALITY]: 11 },
+  })
+  await writeFile(target, compressed)
+}
+await Promise.all([
+  precompress('busytex.wasm', await readFile(new URL('busytex.wasm', base))),
+  precompress('texlive-pdf.data', output),
+])

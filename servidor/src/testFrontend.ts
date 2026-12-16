@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { createReadStream, createWriteStream } from 'node:fs'
-import { readdir, stat } from 'node:fs/promises'
+import { readFile, readdir, stat } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { extname, join } from 'node:path'
 import { Transform } from 'node:stream'
@@ -40,6 +40,14 @@ async function indexAssets(directory: string, assets: Map<string, Asset>, prefix
 }
 
 async function compress(asset: Asset) {
+  const prepared = `${asset.path}.pre.br`
+  const info = await stat(prepared).catch(() => undefined)
+  if (info?.isFile() && info.size > 0) {
+    const id = createHash('sha256').update(await readFile(asset.path)).digest('hex')
+    asset.etag = `"${id}"`
+    asset.brotli = { path: prepared, size: info.size, etag: `"${id}-pre-br"` }
+    return
+  }
   const path = `${asset.path}.br`
   const hash = createHash('sha256')
   const checksum = new Transform({
@@ -73,6 +81,8 @@ export async function createTestFrontend(directory: string, hasSession: (request
   if (!index) throw new Error('Falta el cliente de prueba compilado. Ejecutá .\\iniciar.ps1 -Prueba.')
 
   const worker = assets.get(`${busyTeXPath}busytex_worker.js`)
+  const pdfPipeline = assets.get(`${busyTeXPath}busytex_pipeline_pdf.js`)
+  if (pdfPipeline) assets.set(`${busyTeXPath}busytex_pipeline.js`, pdfPipeline)
   const downloadWorker = assets.get('/busytex-prueba-worker.js')
   if (!worker || !downloadWorker) throw new Error('Faltan los workers de BusyTeX en el cliente de prueba')
   assets.set(`${busyTeXPath}busytex-worker-original.js`, worker)
@@ -101,7 +111,10 @@ export async function createTestFrontend(directory: string, hasSession: (request
     }
 
     response.setHeader('X-Content-Type-Options', 'nosniff')
-    response.setHeader('Cache-Control', 'private, no-cache')
+    // Los archivos generados por Vite llevan el hash en la URL.
+    response.setHeader('Cache-Control', /^\/assets\/[^/]+[.-][\w-]{8}\.(?:m?js|css|wasm)$/.test(path)
+      ? 'private, max-age=31536000, immutable'
+      : 'private, no-cache')
     const compressed = acceptsBrotli(request.headers['accept-encoding']) ? asset.brotli : undefined
     const representation = compressed ?? asset
     if (asset.brotli) response.setHeader('Vary', 'Accept-Encoding')

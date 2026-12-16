@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
-import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs'
+import { getDocument, GlobalWorkerOptions, PDFWorker, type PDFDocumentProxy } from 'pdfjs-dist/legacy/build/pdf.mjs'
 import PdfPage from './PdfPage.vue'
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
 
 GlobalWorkerOptions.workerSrc = workerUrl
+// Cada versión conserva su propia tarea, pero comparte el worker del visor.
+const worker = PDFWorker.create({})
+onUnmounted(() => worker.destroy())
 
 const props = defineProps<{ url: string; filename: string }>()
 const document = shallowRef<PDFDocumentProxy | null>(null)
@@ -25,7 +28,7 @@ watch(() => props.url, async (url, _previous, onCleanup) => {
   if (scrollArea.value) scrollArea.value.scrollTop = scrollArea.value.scrollLeft = 0
   error.value = ''
   let cancelled = false
-  const loading = getDocument({ url, disableWorkerRendering: true, useWasm: false })
+  const loading = getDocument({ url, worker, disableWorkerRendering: true, useWasm: false })
   onCleanup(() => {
     cancelled = true
     void loading.destroy().catch(() => {})

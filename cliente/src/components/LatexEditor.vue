@@ -18,7 +18,8 @@ import { automergeSyncPlugin, type DocHandle as CodeMirrorDocHandle } from '@aut
 import { compileProject } from '../lib/browserLatex'
 import { usesProjectLinks, webSocketUrl } from '../lib/webSocketUrl'
 
-const PdfPreview = defineAsyncComponent(() => import('./PdfPreview.vue'))
+const loadPreview = () => import('./PdfPreview.vue')
+const PdfPreview = defineAsyncComponent(loadPreview)
 
 // Tipo para cursor remoto
 type RemoteCursor = {
@@ -831,6 +832,8 @@ async function compileLatex() {
   if (!view.value || isCompiling.value) return
   
   isCompiling.value = true
+  // Descargar el visor mientras el worker prepara el PDF.
+  void loadPreview().catch(() => {})
   isLoadingCompiler.value = true
   compileError.value = null
   compileLog.value = null

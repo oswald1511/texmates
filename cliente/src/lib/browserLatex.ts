@@ -156,13 +156,18 @@ async function runCompiler(
       resources.add('styles/x11nam.def')
     }
   }
-  await Promise.all([...resources].map(async resource => {
+  options.signal?.throwIfAborted()
+  // El paquete compacto es fijo; solo el resolver completo necesita leer
+  // los archivos de soporte antes de elegir qué descargar.
+  const earlyCompiler = compact ? getCompiler([], mainFile, options) : undefined
+  const support = Promise.all([...resources].map(async resource => {
     const path = resource.split('/')[1]
     if (!(path in files)) additionalFiles.push({ path, content: await loadSupport(resource) })
   }))
 
+  const [ready] = await Promise.all([earlyCompiler, support])
   options.signal?.throwIfAborted()
-  const compiler = await getCompiler([{ path: mainFile, content: input }, ...additionalFiles], mainFile, options)
+  const compiler = ready ?? await getCompiler([{ path: mainFile, content: input }, ...additionalFiles], mainFile, options)
   options.signal?.throwIfAborted()
   options.onCompilerReady?.()
 
