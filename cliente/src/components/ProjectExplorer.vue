@@ -1,13 +1,12 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { basename, imageRequest, imageUrl, join, parent, validPath, type Entry } from '../lib/projectTree'
 
-const props = defineProps<{ items: Entry[]; active: string; project: string; readonly: boolean; uploads: boolean }>()
+const props = defineProps<{ items: Entry[]; active: string; project: string; readonly: boolean; uploads: boolean; remove: (item: Entry) => Promise<void> }>()
 const emit = defineEmits<{
   open: [id: string]
   create: [entry: Entry, text: string]
   move: [item: Entry, path: string]
-  remove: [item: Entry]
 }>()
 const closed = ref(new Set<string>())
 const input = ref<HTMLInputElement>()
@@ -16,7 +15,76 @@ const photo = ref('')
 const menu = ref<{ item: Entry; x: number; y: number }>()
 const dragged = ref<Entry>()
 const destination = ref('')
-const notice = ref('')
+const modal = ref<HTMLDialogElement>()
+const nameField = ref<HTMLInputElement>()
+const draft = ref('')
+const errorMessage = ref('')
+const saving = ref(false)
+type Action =
+  | { type: 'create'; kind: 'folder' | 'text'; dir: string }
+  | { type: 'rename' | 'remove'; item: Entry }
+  | { type: 'message'; title: string }
+const action = ref<Action>()
+const title = computed(() => {
+  const task = action.value
+  if (!task) return ''
+  if (task.type === 'message') return task.title
+  const folder = (task.type === 'create' ? task.kind : task.item.kind) === 'folder'
+  if (task.type === 'create') return folder ? 'Nueva carpeta' : 'Nuevo archivo'
+  return `${task.type === 'rename' ? 'Renombrar' : 'Eliminar'} ${folder ? 'carpeta' : 'archivo'}`
+})
+
+async function show(task: Action, message = '') {
+  menu.value = undefined
+  action.value = task
+  errorMessage.value = message
+  draft.value = task.type === 'rename' ? basename(task.item.path) : ''
+  await nextTick()
+  modal.value?.showModal()
+  if (nameField.value) {
+    nameField.value.focus()
+    const dot = draft.value.lastIndexOf('.')
+    nameField.value.setSelectionRange(0, task.type === 'rename' && task.item.kind !== 'folder' && dot > 0 ? dot : draft.value.length)
+  }
+}
+
+function fail(message: string) {
+  if (modal.value?.open) errorMessage.value = message
+  else void show({ type: 'message', title: 'Archivos' }, message)
+  return false
+}
+
+async function submit() {
+  const task = action.value
+  if (!task || saving.value) return
+  if (task.type === 'message') return modal.value?.close()
+  if (props.readonly) return fail('El proyecto es de solo lectura.')
+  const name = draft.value.trim()
+  if (task.type !== 'remove' && !name) return fail('Escribí un nombre.')
+  if (task.type === 'create') {
+    const path = join(task.dir, name)
+    if (task.dir && !props.items.some(i => i.kind === 'folder' && i.path === task.dir)) return fail('La carpeta de destino cambió.')
+    if (!available(path, name, task.kind)) return
+    emit('create', { id: crypto.randomUUID(), kind: task.kind, path }, '')
+    expand(task.dir)
+  } else {
+    const item = props.items.find(i => i.id === task.item.id)
+    if (!item || item.path !== task.item.path) return fail('El elemento cambió. Volvé a abrir el menú.')
+    if (task.type === 'rename') {
+      if (name !== basename(item.path) && !move(item, parent(item.path), name)) return
+    } else {
+      saving.value = true
+      try {
+        await props.remove(item)
+      } catch (error) {
+        return fail(error instanceof Error ? error.message : 'No se pudo eliminar el elemento.')
+      } finally {
+        saving.value = false
+      }
+    }
+  }
+  modal.value?.close()
+}
 const busy = ref(false)
 const rows = computed(() => {
   const children = new Map<string, Entry[]>()
@@ -60,12 +128,7 @@ function choose(kind: Entry['kind'], dir = '') {
     input.value?.click()
     return
   }
-  const name = prompt(kind === 'folder' ? 'Nombre de la carpeta:' : 'Nombre del archivo (ej: capitulo1.tex):')?.trim()
-  if (!name) return
-  const path = join(dir, name)
-  if (!available(path, name, kind)) return
-  emit('create', { id: crypto.randomUUID(), kind, path }, '')
-  expand(dir)
+  void show({ type: 'create', kind, dir })
 }
 
 function expand(dir: string) {
@@ -73,10 +136,10 @@ function expand(dir: string) {
 }
 
 function available(path: string, name: string, kind: Entry['kind']) {
-  if (!validPath(path) || name.includes('/')) return alert('Nombre inválido o ruta demasiado larga.')
-  if (kind === 'text' && !/\.(tex|bib|sty|cls|txt|bst|def|cfg)$/i.test(name)) return alert('Usá una extensión de texto LaTeX, por ejemplo .tex o .bib.')
-  if (kind === 'image' && !/\.(png|jpe?g)$/i.test(name)) return alert('Solo se admiten imágenes PNG y JPG.')
-  if (props.items.some(item => item.path === path)) return alert('Ya existe un elemento con ese nombre.')
+  if (!validPath(path) || name.includes('/')) return fail('Nombre inválido o ruta demasiado larga.')
+  if (kind === 'text' && !/\.(tex|bib|sty|cls|txt|bst|def|cfg)$/i.test(name)) return fail('Usá una extensión de texto LaTeX, por ejemplo .tex o .bib.')
+  if (kind === 'image' && !/\.(png|jpe?g)$/i.test(name)) return fail('Solo se admiten imágenes PNG y JPG.')
+  if (props.items.some(item => item.path === path)) return fail('Ya existe un elemento con ese nombre.')
   return true
 }
 
@@ -84,17 +147,13 @@ function move(item: Entry, dir: string, name = basename(item.path)) {
   menu.value = undefined
   const path = join(dir, name)
   if (!name || props.readonly || item.id === 'main.tex' || path === item.path) return
-  if (dir === item.path || dir.startsWith(item.path + '/')) return alert('No podés mover una carpeta dentro de sí misma.')
+  if (dir === item.path || dir.startsWith(item.path + '/')) return fail('No podés mover una carpeta dentro de sí misma.')
   if (!available(path, name, item.kind)) return
-  if (item.kind === 'image' && name.toLowerCase().endsWith('.png') !== item.id.endsWith('.png')) return alert('Conservá el formato original.')
-  if (props.items.some(i => i.path.startsWith(item.path + '/') && !validPath(path + i.path.slice(item.path.length)))) return alert('La ruta resultante es demasiado larga.')
+  if (item.kind === 'image' && name.toLowerCase().endsWith('.png') !== item.id.endsWith('.png')) return fail('Conservá el formato original.')
+  if (props.items.some(i => i.path.startsWith(item.path + '/') && !validPath(path + i.path.slice(item.path.length)))) return fail('La ruta resultante es demasiado larga.')
   emit('move', item, path)
   expand(dir)
-  notice.value = path
-}
-
-function rename(item: Entry) {
-  move(item, parent(item.path), prompt('Nuevo nombre:', basename(item.path))?.trim() || '')
+  return true
 }
 
 async function upload(files: FileList | null, dir: string) {
@@ -115,7 +174,7 @@ async function upload(files: FileList | null, dir: string) {
       expand(dir)
     }
   } catch (error) {
-    alert(error instanceof Error ? error.message : 'No se pudo subir el archivo.')
+    fail(error instanceof Error ? error.message : 'No se pudo subir el archivo.')
   } finally {
     busy.value = false
     if (input.value) input.value.value = ''
@@ -130,7 +189,7 @@ function drop(event: DragEvent, dir = '') {
 
 function copy(path: string) {
   menu.value = undefined
-  void navigator.clipboard.writeText(path).catch(() => prompt('Copiá la ruta:', path))
+  void navigator.clipboard.writeText(path).catch(() => show({ type: 'message', title: 'Copiá la ruta' }, path))
 }
 </script>
 
@@ -147,18 +206,24 @@ function copy(path: string) {
     </header>
     <div class="list">
       <div v-for="item in rows" :key="item.id" class="row" :class="{active:item.id === active}" :title="item.path"
-        :style="{paddingLeft: `${6 + 13 * (item.path.split('/').length - 1)}px`}"
         :draggable="!readonly && item.id !== 'main.tex'" @dragstart="dragged = item; $event.dataTransfer?.setData('text/plain', item.path)" @dragend="dragged = undefined"
         @drop.prevent.stop="drop($event, item.kind === 'folder' ? item.path : parent(item.path))" @contextmenu.prevent="options($event,item)">
-        <button class="name" @click="open(item)">
-          <span>{{ item.kind === 'folder' ? closed.has(item.id) ? '▸' : '▾' : item.kind === 'image' ? '▧' : '𝑇' }}</span>
+        <i v-for="level in item.path.split('/').length - 1" :key="level" class="guide" aria-hidden="true"></i>
+        <button class="name" :aria-expanded="item.kind === 'folder' ? !closed.has(item.id) : undefined" @click="open(item)">
+          <svg v-if="item.kind === 'folder'" class="folder" viewBox="0 0 24 24" aria-hidden="true">
+            <path v-if="closed.has(item.id)" d="M2 6a2 2 0 0 1 2-2h6l2 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2Z"/>
+            <path v-else d="M2 19V6a2 2 0 0 1 2-2h6l2 3h7a2 2 0 0 1 2 2v2M2 19l3-8h18l-3 9H3Z"/>
+          </svg>
+          <svg v-else-if="item.kind === 'image'" class="picture" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="2.5" y="3.5" width="19" height="17" rx="2.5"/><circle cx="8" cy="9" r="1.7"/><path d="m3 18 5-5 3 3 5-6 5 6"/>
+          </svg>
+          <svg v-else class="document" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2h9l5 5v15H5ZM14 2v6h5M8 12h8m-8 4h6"/></svg>
           <span>{{ basename(item.path) }}</span>
         </button>
         <button :aria-label="`Opciones de ${item.path}`" @click="options($event,item)">⋯</button>
       </div>
     </div>
     <p v-if="busy" role="status">Subiendo…</p>
-    <p v-if="notice" role="status">Actualizá las rutas en LaTeX: <br>{{ notice }}<br><button @click="copy(notice)">Copiar ruta</button><button @click="notice = ''">Cerrar</button></p>
     <Teleport to="body">
       <div v-if="menu" class="backdrop" @click="menu = undefined" @contextmenu.prevent="menu = undefined">
         <div class="options" :style="{left: menu.x+'px',top: menu.y+'px'}">
@@ -170,13 +235,30 @@ function copy(path: string) {
               <button @click="choose('image',menu.item.path)">Subir archivos</button>
             </template>
             <template v-if="menu.item.id !== 'main.tex'">
-              <button @click="rename(menu.item)">Renombrar</button>
-              <button @click="emit('remove',menu.item)">Eliminar</button>
+              <button @click="show({ type: 'rename', item: menu.item })">Renombrar</button>
+              <button @click="show({ type: 'remove', item: menu.item })">Eliminar</button>
             </template>
           </template>
         </div>
       </div>
     </Teleport>
+    <dialog ref="modal" class="file-dialog" aria-labelledby="file-dialog-title" @cancel="saving && $event.preventDefault()">
+      <form v-if="action" @submit.prevent="submit">
+        <h2 id="file-dialog-title">{{ title }}</h2>
+        <p v-if="action.type === 'remove'">¿Querés eliminar <strong>{{ action.item.path }}</strong>?</p>
+        <template v-else-if="action.type !== 'message'">
+          <label for="entry-name">Nombre</label>
+          <input id="entry-name" ref="nameField" v-model="draft" autocomplete="off" spellcheck="false"
+            :placeholder="action.type === 'create' && action.kind === 'folder' ? 'Ej. capítulos' : 'Ej. introduccion.tex'"
+            :aria-invalid="!!errorMessage" @input="errorMessage = ''">
+        </template>
+        <p v-if="errorMessage" class="error" role="alert">{{ errorMessage }}</p>
+        <footer>
+          <button v-if="action.type !== 'message'" type="button" :disabled="saving" @click="modal?.close()">Cancelar</button>
+          <button class="primary" type="submit" :disabled="saving">{{ action.type === 'remove' ? 'Eliminar' : action.type === 'rename' ? 'Guardar' : action.type === 'create' ? 'Crear' : 'Cerrar' }}</button>
+        </footer>
+      </form>
+    </dialog>
     <dialog ref="preview" @click="preview?.close()"><button>Cerrar</button><img v-if="photo" :src="imageUrl(project,photo)" alt="Vista previa"></dialog>
   </div>
 </template>
@@ -191,9 +273,13 @@ button{border:0;background:none;color:inherit;font:inherit;cursor:pointer;paddin
 button:hover,.row:hover{background:var(--surface-raised,#302b40)}
 svg{display:block;width:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round}
 .list{overflow:auto;padding:6px 3px;flex:1}
-.row{border-radius:5px}
-.name{gap:8px;text-align:left}
-.name span:first-child{color:#c5a2ff;font-size:16px}
+.row{border-radius:5px;padding-left:5px}
+.guide{align-self:stretch;flex:0 0 18px;background:linear-gradient(#514662,#514662) 14px 0/1px 100% no-repeat}
+.name{gap:8px;text-align:left;padding-block:8px}
+.name svg{flex:none;stroke-linecap:round}
+.folder{color:#e9b978;fill:#e9b97820}
+.picture{color:#69cdb8}
+.document{color:#c5a2ff}
 .active{background:var(--accent-bg);color:#ff9bb5}
 .backdrop{position:fixed;inset:0;z-index:5000}
 .options,dialog{background:var(--surface,#211e30);color:var(--text,#eee);border:1px solid var(--border,#514960);border-radius:9px;box-shadow:0 6px 26px #0006}
@@ -202,4 +288,16 @@ svg{display:block;width:16px;fill:none;stroke:currentColor;stroke-width:1.7;stro
 p{overflow-wrap:anywhere;padding:8px}
 dialog img{display:block;max-width:80vw;max-height:75vh}
 dialog::backdrop{background:#0009}
+.file-dialog{width:min(380px,calc(100vw - 32px));box-sizing:border-box;padding:22px;border-radius:14px;box-shadow:0 20px 70px #0009}
+.file-dialog::backdrop{background:#05040db3;backdrop-filter:blur(3px)}
+.file-dialog h2{font-weight:600;line-height:1.3;font-size:18px;color:var(--text-h,#f5efff);margin:0 0 18px}
+.file-dialog input{box-sizing:border-box;display:block;width:100%;margin-top:7px;border:1px solid var(--border);border-radius:7px;padding:11px;background:var(--bg);color:#f5efff;font:inherit;font-size:14px}
+.file-dialog input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-bg)}
+.file-dialog p{padding:0;white-space:normal;overflow-wrap:anywhere}
+.file-dialog strong{white-space:normal;color:#f5efff}
+.error{color:#ff9bb5;margin:10px 0 0}
+footer{display:flex;justify-content:flex-end;gap:8px;margin-top:22px}
+footer button{border:1px solid var(--border);padding:8px 16px;border-radius:7px;font-weight:600;color:#eee}
+footer .primary{background:var(--accent-button);border-color:var(--accent-button);color:white;box-shadow:0 6px 24px var(--accent-bg)}
+footer .primary:hover{background:var(--accent)}
 </style>

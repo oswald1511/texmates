@@ -699,15 +699,14 @@ const images = new Map<string, Uint8Array>()
 async function deleteFile(item: Entry) {
   if (readOnly.value || !docHandle || item.id === 'main.tex') return
   if (item.kind === 'folder' && tree.value.some(i => i.path.startsWith(item.path + '/'))) {
-    return alert('Vaciá la carpeta antes de eliminarla.')
+    throw new Error('Vaciá la carpeta antes de eliminarla.')
   }
-  if (!confirm(`¿Eliminar ${item.path}?`)) return
   if (item.kind === 'image') {
     try {
       await imageRequest(docId.value, item.id)
       images.delete(item.id)
     } catch {
-      return alert('No se pudo eliminar la imagen.')
+      throw new Error('No se pudo eliminar la imagen.')
     }
   }
   docHandle?.change(d => {
@@ -1227,7 +1226,7 @@ onMounted(() => {
       <!-- Files Sidebar -->
       <div v-if="!filesSidebarCollapsed" id="files-sidebar" class="panel files-sidebar">
         <ProjectExplorer :items="tree" :active="activeFile" :project="docId" :readonly="readOnly" :uploads="usesProjectLinks"
-          @open="switchFile" @create="createFile" @move="moveFile" @remove="deleteFile" />
+          @open="switchFile" @create="createFile" @move="moveFile" :remove="deleteFile" />
       </div>
 
       <div
