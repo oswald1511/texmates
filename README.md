@@ -25,11 +25,30 @@ El EXE incluye el cliente y el servidor compilados, Node.js portable, sus depend
 
 1. Ejecutá **Texmates-Setup.exe** y seguí el asistente. Al terminar se abre la consola de configuración (`Instalar.bat`).
 2. Si Windows te pide permiso para instalar **Tailscale**, aceptá la solicitud de administrador. Si ya está instalado, Texmates lo reutiliza.
-3. Si no hay una sesión activa, **iniciá sesión con tu propia cuenta de Tailscale**. Abrí en el navegador la dirección que muestra la consola. No compartas ese enlace de autenticación.
-4. Abrí **Iniciar Texmates** desde el escritorio o el menú Inicio. La primera vez, **autorizá Funnel** si Tailscale lo solicita. Usá el enlace que muestra la consola. Si no tenés permiso, pedile al administrador de tu red de Tailscale que habilite MagicDNS, HTTPS y Funnel para tu equipo.
-5. Esperá el mensaje **TEXMATES ONLINE**. La primera activación puede tardar varios minutos. Se abre el navegador con tu dirección pública `https://…ts.net`; también podés copiarla desde la consola.
+3. **Conectá la PC a Tailscale.** Si no hay una sesión activa, abrí el enlace que muestra la consola, iniciá sesión con tu cuenta y confirmá la conexión del equipo si te lo pide. Comprobá que esa PC figure conectada en [Machines](https://console.tailscale.com/admin/machines). Para alojar Texmates alcanza con esa PC.
+4. Cuando veas **Instalación completada**, presioná una tecla para cerrar el asistente. Después abrí **Iniciar Texmates** desde el escritorio o el menú Inicio. Este segundo paso es el que inicia el servidor y pide acceso público.
 
-Los permisos de Windows, el inicio de sesión y la autorización de publicación dependen de vos. Texmates no guarda tu contraseña de Tailscale. Si interrumpís la configuración, podés repetirla desde **Inicio → Configurar Texmates**.
+Si interrumpís la configuración, podés repetirla desde **Inicio → Configurar Texmates**.
+
+### Activar Tailscale Funnel
+
+**Solo lo hace quien aloja el servidor.** Iniciar sesión conecta la PC a Tailscale. Autorizar Funnel permite que otras personas abran Texmates desde Internet sin instalar Tailscale.
+
+1. Dejá abierta la consola de **Iniciar Texmates**. Después de **Servidor listo**, buscá un enlace de autorización de Tailscale. Si ya aparece **TEXMATES ONLINE**, la autorización está resuelta.
+2. Si aparece el enlace, abrilo en el navegador con la misma cuenta y aprobá **Enable Funnel**. Este enlace es para autorizar la publicación, no para compartir documentos. El asistente de Funnel normalmente configura HTTPS y los permisos necesarios.
+3. Volvé a la consola. Si se cerró o el proceso terminó, abrí **Iniciar Texmates** otra vez. Esperá **TEXMATES ONLINE** y la dirección pública `https://…ts.net`. La primera vez, el nombre puede tardar hasta 10 minutos en funcionar.
+4. Para verificar el acceso externo, abrí esa dirección en un celular con datos móviles y el Wi-Fi desactivado. Si aparecen **Crear documento** y **Unirse**, ya podés compartir un documento desde el editor.
+
+#### Si no aparece la autorización o Tailscale dice que falta un permiso
+
+Revisá estos ajustes en la red de Tailscale a la que pertenece la PC. Si ya están activos, dejalos así.
+
+1. En [DNS](https://console.tailscale.com/admin/dns), buscá **MagicDNS** y elegí **Enable MagicDNS** si está desactivado.
+2. En la misma página, buscá **HTTPS Certificates → Enable HTTPS**. Leé y aceptá el aviso si estás de acuerdo: el nombre completo del equipo aparecerá en el registro público de certificados. Funnel gestiona el certificado automáticamente.
+3. En [Access controls](https://console.tailscale.com/admin/acls), desplegá **Funnel** y, si corresponde, elegí **Add Funnel to policy**. En una red compartida, pedile al administrador que autorice tu equipo en lugar de cambiar la política de toda la red.
+4. Si la consola anterior sigue esperando, detenela con **Ctrl+C** y volvé a abrir **Iniciar Texmates**. El programa ejecuta Funnel por vos; no abras otro túnel en paralelo.
+
+Guía oficial: [Tailscale Funnel: requisitos y resolución de problemas](https://tailscale.com/docs/features/tailscale-funnel).
 
 ### Arrancar y detener el servidor
 
@@ -64,7 +83,7 @@ Para restaurar, con el servidor detenido, guardá primero una copia del estado a
 | Windows no permite instalar Tailscale | Pedí permiso de administrador y volvé a abrir **Configurar Texmates**. |
 | Tailscale no conecta | Abrí Tailscale, comprobá que la sesión esté activa y verificá tu conexión a Internet. |
 | Puerto ocupado o servicio de Tailscale activo | Comprobá si ya abriste Texmates o si usás otro servicio de Serve/Funnel. Texmates no reemplaza el túnel existente. |
-| No aparece **TEXMATES ONLINE** | Revisá el enlace de autorización en la consola y los permisos de Funnel. La primera propagación de DNS puede tardar hasta 10 minutos. |
+| No aparece **TEXMATES ONLINE** | Seguí [Activar Tailscale Funnel](#activar-tailscale-funnel) para revisar la autorización, MagicDNS y HTTPS. |
 | Un compañero no entra | Verificá que la PC no esté suspendida, que el servidor siga abierto y que el enlace incluya el fragmento `#…`. |
 
 ## Desarrollo desde el código fuente
