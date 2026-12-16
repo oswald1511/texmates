@@ -108,48 +108,15 @@ class RemoteCursorWidget extends WidgetType {
   }
 }
 
-// Generar ID único de usuario (persistir en localStorage)
-function getUserId(): string {
-  let userId = localStorage.getItem('texmates-user-id')
-  if (!userId) {
-    userId = 'user-' + Math.random().toString(36).substring(2, 10)
-    localStorage.setItem('texmates-user-id', userId)
-  }
-  return userId
+// Las versiones anteriores guardaban nombres aleatorios en otra clave.
+const nameKey = 'texmates-profile-name'
+const colorKey = 'texmates-profile-color'
+function preference(key: string) {
+  try { return localStorage.getItem(key)?.trim() ?? '' } catch { return '' }
 }
 
-// Generar nombre de usuario
-function getUserName(): string {
-  let userName = localStorage.getItem('texmates-user-name')
-  if (!userName) {
-    userName = 'Usuario ' + Math.random().toString(36).substring(2, 6).toUpperCase()
-    localStorage.setItem('texmates-user-name', userName)
-  }
-  return userName
-}
-
-// Generar color único basado en userId
-function getUserColor(userId: string): string {
-  let hash = 0
-  for (let i = 0; i < userId.length; i++) {
-    hash = userId.charCodeAt(i) + ((hash << 5) - hash)
-  }
-
-  const hue = Math.abs(hash) % 360
-  const saturation = 0.72
-  const lightness = 0.38
-  const chroma = (1 - Math.abs(2 * lightness - 1)) * saturation
-  const hueSegment = hue / 60
-  const secondary = chroma * (1 - Math.abs((hueSegment % 2) - 1))
-  const match = lightness - chroma / 2
-  const channels = hueSegment < 1 ? [chroma, secondary, 0]
-    : hueSegment < 2 ? [secondary, chroma, 0]
-    : hueSegment < 3 ? [0, chroma, secondary]
-    : hueSegment < 4 ? [0, secondary, chroma]
-    : hueSegment < 5 ? [secondary, 0, chroma]
-    : [chroma, 0, secondary]
-
-  return `#${channels.map(channel => Math.round((channel + match) * 255).toString(16).padStart(2, '0')).join('')}`
+function remember(key: string, value: string) {
+  try { localStorage.setItem(key, value) } catch { /* Perfil solo para esta pestaña. */ }
 }
 
 // Estado del componente
@@ -226,13 +193,35 @@ const pdfPreviewUrl = ref('')
 const pdfFilename = ref('documento.pdf')
 
 // Awareness / Presencia
-const currentUserId = ref(getUserId())
-const currentUserName = ref(getUserName())
-const currentUserColor = ref(getUserColor(currentUserId.value))
+const currentUserId = ref('')
+const currentUserName = ref(preference(nameKey))
+const currentUserColor = ref(preference(colorKey))
+const profile = ref<HTMLDialogElement>()
+const profileName = ref('')
+const changeColor = ref(false)
 
-// Computed para el template (evita problemas de typing de refs en template)
-const currentUserNameDisplay = computed(() => currentUserName.value)
-const currentUserColorDisplay = computed(() => currentUserColor.value)
+function openProfile() {
+  profileName.value = currentUserName.value
+  changeColor.value = false
+  profile.value?.showModal()
+}
+
+function updateProfile(name: string, rotate = false) {
+  currentUserName.value = name
+  if (presenceSocket?.readyState === WebSocket.OPEN) {
+    presenceSocket.send(JSON.stringify({ type: 'profile', userName: name, changeColor: rotate }))
+  }
+}
+
+function saveProfile() {
+  const name = profileName.value.trim()
+  if (!name || name.length > 80) return
+  const firstVisit = !currentUserName.value
+  remember(nameKey, name)
+  updateProfile(name, changeColor.value)
+  profile.value?.close()
+  if (firstVisit) void initEditor()
+}
 
 // Ref reactiva para el documento actual (para reactividad de computed)
 const currentDoc = ref<ProjectData | null>(null)
@@ -605,6 +594,9 @@ function connectPresence() {
       refreshCursors()
     }
     if (message.type === 'snapshot' && Array.isArray(message.users)) {
+      currentUserId.value = message.selfId
+      currentUserColor.value = message.selfColor
+      remember(colorKey, currentUserColor.value)
       presenceConnected.value = true
       const users: Record<string, LiveUser> = {}
       const cursors: Record<string, RemoteCursor> = {}
@@ -623,8 +615,12 @@ function connectPresence() {
       refreshCursors()
       const selection = view.value?.state.selection.main
       if (selection) updateLocalCursor(selection.anchor, selection.head)
+    } else if (message.type === 'profile' && message.user?.sessionId === currentUserId.value) {
+      currentUserColor.value = message.user.userColor
+      remember(colorKey, currentUserColor.value)
     } else if (message.type === 'joined' && message.user?.sessionId) {
       liveUsers.value = { ...liveUsers.value, [message.user.sessionId]: message.user }
+      if (message.user.cursor) updateCursor(message.user.sessionId, message.user.cursor)
     } else if (message.type === 'cursor' && typeof message.sessionId === 'string') {
       updateCursor(message.sessionId, message.cursor)
     } else if (message.type === 'left' && typeof message.sessionId === 'string') {
@@ -1096,12 +1092,41 @@ onUnmounted(() => {
 onMounted(() => {
   window.addEventListener('resize', updateViewportWidth)
   window.addEventListener('pointerdown', dismissShareMenu, { signal: editorLoad.signal })
-  initEditor()
+  window.addEventListener('storage', event => {
+    if (event.key !== nameKey || !event.newValue?.trim()) return
+    const firstVisit = !currentUserName.value
+    updateProfile(event.newValue.trim())
+    if (firstVisit) {
+      profile.value?.close()
+      void initEditor()
+    }
+  }, { signal: editorLoad.signal })
+  if (currentUserName.value) void initEditor()
+  else openProfile()
 })
 </script>
 
 <template>
   <div class="editor-layout">
+    <dialog ref="profile" class="profile-dialog" aria-labelledby="profile-title" @cancel="!currentUserName && $event.preventDefault()">
+      <form @submit.prevent="saveProfile">
+        <h2 id="profile-title">{{ currentUserName ? 'Tu perfil' : '¡Te damos la bienvenida a Texmates!' }}</h2>
+        <p>Este nombre aparece junto a tu cursor. Lo recordamos en este navegador.</p>
+        <label for="profile-name">Tu nombre</label>
+        <input id="profile-name" v-model="profileName" autofocus required maxlength="80" placeholder="Ej. Oswaldo" autocomplete="nickname">
+        <label v-if="currentUserName" class="profile-color">
+          <span :style="{ backgroundColor: currentUserColor }">{{ getInitials(profileName.trim()) }}</span>
+          <input v-model="changeColor" type="checkbox">
+          Asignarme otro color libre
+        </label>
+        <footer>
+          <button v-if="currentUserName" type="button" class="btn btn-secondary" @click="profile?.close()">Cancelar</button>
+          <button type="submit" class="btn btn-primary" :disabled="!profileName.trim() || (!!currentUserName && !presenceConnected)">
+            {{ currentUserName ? 'Guardar cambios' : 'Entrar al proyecto' }}
+          </button>
+        </footer>
+      </form>
+    </dialog>
     <!-- Toolbar -->
     <div class="toolbar">
       <div class="toolbar-left">
@@ -1170,10 +1195,10 @@ onMounted(() => {
           </div>
         </div>
         <!-- Usuario actual -->
-        <div v-if="presenceConnected" class="presence-avatar current-user" :style="{ backgroundColor: currentUserColorDisplay }" :title="currentUserNameDisplay + ' (tú)'">
-          {{ getInitials(currentUserNameDisplay) }}
-          <span class="presence-indicator" :style="{ backgroundColor: currentUserColorDisplay }"></span>
-        </div>
+        <button v-if="presenceConnected" type="button" class="presence-avatar current-user" :style="{ backgroundColor: currentUserColor }"
+          :title="`${currentUserName} · Editar perfil`" aria-label="Editar perfil" @click="openProfile">
+          {{ getInitials(currentUserName) }}
+        </button>
       </div>
     </div>
 
@@ -1848,6 +1873,37 @@ onMounted(() => {
 }
 
 /* Presence / Usuarios conectados */
+.profile-dialog {
+  box-sizing: border-box;
+  width: min(410px, calc(100vw - 32px));
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--text-h);
+  box-shadow: var(--shadow);
+  font: 14px/1.5 var(--sans);
+}
+.profile-dialog::backdrop { background: #05040db3; backdrop-filter: blur(3px); }
+.profile-dialog h2 { margin: 0; font-size: 20px; line-height: 1.3; }
+.profile-dialog p { margin: 10px 0 18px; color: var(--text); }
+#profile-name {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 10px 12px;
+  margin-top: 6px;
+  background: var(--bg);
+  color: inherit;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font: inherit;
+}
+#profile-name:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-bg); }
+.profile-dialog footer, .profile-color { display: flex; align-items: center; gap: 8px; margin-top: 20px; }
+.profile-dialog footer { justify-content: flex-end; flex-wrap: wrap; }
+.profile-color { cursor: pointer; accent-color: var(--accent); }
+.profile-color span { border-radius: 50%; width: 32px; height: 32px; display: grid; place-items: center; font-weight: 700; font-size: 12px; }
 .presence-avatars {
   display: flex;
   gap: 4px;
@@ -1861,7 +1917,7 @@ onMounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  background-color: #18764e !important;
+  flex-shrink: 0;
   color: white;
   font-size: 10px;
   font-weight: 700;
@@ -1869,7 +1925,7 @@ onMounted(() => {
   position: relative;
   cursor: default;
   transition: transform 0.15s, box-shadow 0.15s;
-  border: 1px solid #58d69d;
+  border: 1px solid #ffffff45;
   box-shadow: none;
 }
 
@@ -1881,7 +1937,10 @@ onMounted(() => {
 
 .presence-avatar.current-user {
   margin-left: 4px;
-  border-color: #58d69d;
+  cursor: pointer;
+  padding: 0;
+  box-sizing: content-box;
+  border-color: var(--text-h);
 }
 
 .presence-indicator {

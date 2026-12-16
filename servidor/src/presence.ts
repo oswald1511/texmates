@@ -20,6 +20,30 @@ type Participant = {
 }
 
 const rooms = new Map<string, Map<WebSocket, Participant>>()
+const colors = [
+  '#a044ca', '#087f67', '#c03862', '#3465c5', '#b45412', '#087c96',
+  '#7254cf', '#548024', '#b83c32', '#976028', '#21784a', '#a3378c',
+  '#43559d', '#926208', '#796298', '#00696b', '#cb326e',
+]
+
+function freeColor(room: Map<WebSocket, Participant>, preferred?: string) {
+  const taken = new Set(Array.from(room.values(), user => user.userColor))
+  const start = Math.max(0, colors.indexOf(preferred ?? ''))
+  for (let i = 0; i < colors.length; i++) {
+    const color = colors[(start + i) % colors.length]
+    if (!taken.has(color)) return color
+  }
+  // En desarrollo también puede haber más participantes que la paleta.
+  let index = 0
+  while (true) {
+    const color = `#${((0x365087 + index++ * 0x9e3779) & 0xffffff).toString(16).padStart(6, '0')}`
+    if (!taken.has(color)) return color
+  }
+}
+
+function validName(name: unknown): name is string {
+  return typeof name === 'string' && name.length <= 80 && !!name.trim() && !/[\x00-\x1f\x7f]/.test(name)
+}
 
 function send(socket: WebSocket, message: object) {
   if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message))
@@ -62,22 +86,27 @@ export function setupPresence(server: WebSocketServer) {
       }
 
       if (!participant) {
-        if (message?.type !== 'join'
-          || typeof message.userName !== 'string' || !message.userName.trim()
-          || message.userName.length > 80
-          || typeof message.userColor !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(message.userColor)) {
+        if (message?.type !== 'join' || !validName(message.userName)) {
           socket.close(1008, 'Participante inválido')
           return
         }
+        room = rooms.get(projectId) ?? new Map()
         participant = {
           sessionId,
           userName: message.userName.trim(),
-          userColor: message.userColor,
+          userColor: freeColor(room, message.userColor),
         }
-        room = rooms.get(projectId) ?? new Map()
         rooms.set(projectId, room)
-        send(socket, { type: 'snapshot', selfId: sessionId, users: [...room.values()] })
+        send(socket, { type: 'snapshot', selfId: sessionId, selfColor: participant.userColor, users: [...room.values()] })
         room.set(socket, participant)
+        broadcast(room, socket, { type: 'joined', user: participant })
+        return
+      }
+
+      if (message?.type === 'profile' && room && validName(message.userName)) {
+        participant.userName = message.userName.trim()
+        if (message.changeColor === true) participant.userColor = freeColor(room, participant.userColor)
+        send(socket, { type: 'profile', user: participant })
         broadcast(room, socket, { type: 'joined', user: participant })
         return
       }
