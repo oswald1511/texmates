@@ -110,7 +110,7 @@ function resolvePackages(
 }
 
 export async function compileProject(
-  files: Record<string, string>,
+  files: Record<string, string | Uint8Array>,
   mainFile: string,
   options: CompileOptions = {},
 ): Promise<CompileResult> {
@@ -123,17 +123,19 @@ export async function compileProject(
 }
 
 async function runCompiler(
-  files: Record<string, string>,
+  files: Record<string, string | Uint8Array>,
   mainFile: string,
   options: CompileOptions,
 ): Promise<CompileResult> {
-  const input = files[mainFile] ?? ''
+  const input = files[mainFile]
+  if (typeof input !== 'string') throw new Error('Falta el archivo principal main.tex.')
   const additionalFiles: ProjectFile[] = Object.entries(files)
     .filter(([path]) => path !== mainFile)
     .map(([path, content]) => ({ path, content }))
 
   const resources = new Set<string>()
-  for (const [, opts = '', names] of input.matchAll(/\\usepackage\s*(?:\[([^\]]*)\])?\s*\{([^}]+)\}/g)) {
+  const sources = Object.values(files).filter(file => typeof file === 'string').join('\n')
+  for (const [, opts = '', names] of sources.matchAll(/\\usepackage\s*(?:\[([^\]]*)\])?\s*\{([^}]+)\}/g)) {
     const packages = names.split(',').map(name => name.trim())
     if (packages.includes('babel') && opts.split(',').some(option => option.trim() === 'spanish')) {
       resources.add('lang/spanish.ldf')
@@ -175,7 +177,7 @@ async function runCompiler(
     input,
     mainTexPath: mainFile,
     additionalFiles,
-    bibtex: /\\bibliography\s*\{/.test(files[mainFile] ?? '')
+    bibtex: /\\bibliography\s*\{/.test(sources)
       && Object.keys(files).some(path => path.endsWith('.bib')),
     rerun: true,
   })

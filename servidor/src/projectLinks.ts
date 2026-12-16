@@ -3,6 +3,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { dirname } from 'node:path'
 import type { Repo } from '@automerge/automerge-repo'
+import { projectImage } from './projectImages.js'
 
 export type ProjectGrant = { id: string; role: 'edit' | 'view' }
 type ProjectKeys = { editHash: string; view: string }
@@ -52,6 +53,7 @@ export async function createProjectLinks(repo: Repo, origin: string, file: strin
   const assetCookie = `texmates_assets=${assetKey}; Path=/${cookieFlags}`
   const allowCreate = rateLimit(4)
   const allowLogin = rateLimit(120)
+  const allowUpload = rateLimit(60)
   let queue = Promise.resolve()
 
   function grant(id: string, token: string): ProjectGrant | null {
@@ -106,6 +108,22 @@ export async function createProjectLinks(repo: Repo, origin: string, file: strin
   }
 
   async function handleRequest(req: IncomingMessage, res: ServerResponse) {
+    const image = /^\/proyectos\/([1-9A-HJ-NP-Za-km-z]{1,64})\/imagenes(?:\/([a-f0-9]{32}\.(?:png|jpg)))?$/.exec(req.url ?? '')
+    if (image) {
+      res.setHeader('Cache-Control', 'no-store')
+      const id = image[1]
+      const access = hasGrant(req, id)
+      const write = req.method !== 'GET'
+      if (!access || (write && (access.role !== 'edit' || req.headers.origin !== origin
+        || grant(id, req.headers.authorization?.match(/^Bearer (.+)$/)?.[1] ?? '')?.role !== 'edit'))) {
+        res.writeHead(403).end()
+      } else if (write && !allowUpload()) {
+        res.writeHead(429).end()
+      } else {
+        await projectImage(req, res, `${file}.imagenes/${hash(id).toString('hex')}`, image[2])
+      }
+      return true
+    }
     const route = projectPath(req.url ?? '')
     const createProject = req.url === '/proyectos'
     if (!createProject && route?.action !== 'acceso') return false

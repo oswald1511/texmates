@@ -16,6 +16,8 @@ import {
 import { BrowserWebSocketClientAdapter } from '@automerge/automerge-repo-network-websocket'
 import { automergeSyncPlugin, type DocHandle as CodeMirrorDocHandle } from '@automerge/automerge-codemirror'
 import { compileProject } from '../lib/browserLatex'
+import ProjectExplorer from './ProjectExplorer.vue'
+import { entries, imageRequest, imageUrl, validPath, type Entry, type TreeData } from '../lib/projectTree'
 import { usesProjectLinks, webSocketUrl } from '../lib/webSocketUrl'
 
 const loadPreview = () => import('./PdfPreview.vue')
@@ -37,8 +39,7 @@ type RemoteCursor = {
 }
 
 // Tipo para el proyecto multi-archivo con cursors de colaboración
-type ProjectData = {
-  files: Record<string, string>
+type ProjectData = TreeData & {
   // Campo heredado: los cursores nuevos se envían por WebSocket y no se guardan.
   cursors?: Record<string, RemoteCursor>
 }
@@ -193,7 +194,8 @@ const displayedEditorPanelRatio = computed(() => {
   return clamp(editorPanelRatio.value, minimumRatio, 1 / minimumRatio)
 })
 // Lista reactiva de nombres de archivos
-const fileNames = computed(() => Object.keys(projectFiles.value))
+const tree = computed(() => currentDoc.value ? entries(currentDoc.value) : [])
+const activePath = computed(() => tree.value.find(item => item.id === activeFile.value)?.path)
 const editorReady = ref(false)
 const editorLoadFailed = ref(false)
 const editorLoadMessage = ref('No se pudo abrir el documento.')
@@ -673,51 +675,45 @@ function switchFile(fileName: string) {
 }
 
 // Crear un nuevo archivo
-function createFile() {
-  if (readOnly.value) return
-  const name = prompt('Nombre del nuevo archivo (ej: capitulo1.tex):')
-  if (!name || !docHandle) return
-
-  if (projectFiles.value[name] !== undefined) {
-    alert('El archivo ya existe')
-    return
-  }
-
-  activeFile.value = name
+function createFile(item: Entry, text: string) {
+  if (readOnly.value || !docHandle) return
+  const { id, path, kind } = item
   docHandle.change(d => {
-    if (!d.files) d.files = {}
-    d.files[name] = ''
+    d[`entry:${id}`] = { path, kind }
+    if (kind === 'text') d.files[id] = text
   })
-
-  projectFiles.value = { ...docHandle.doc()!.files }
-  createEditorView(name)
-  updateLocalCursor(0, 0)
+  if (kind === 'text') switchFile(id)
 }
 
-// Eliminar un archivo
-function deleteFile(name: string) {
-  if (readOnly.value) return
-  if (name === 'main.tex') {
-    alert('No se puede eliminar el archivo principal (main.tex)')
-    return
-  }
-
-  if (!confirm(`¿Estás seguro de eliminar ${name}?`)) return
-  if (!docHandle) return
-
-  const wasActiveFile = activeFile.value === name
-  if (wasActiveFile) activeFile.value = 'main.tex'
-
+function moveFile(item: Entry, path: string) {
+  if (readOnly.value || !docHandle || item.id === 'main.tex') return
+  const affected = tree.value.filter(i => i.id === item.id || (item.kind === 'folder' && i.path.startsWith(item.path + '/')))
   docHandle.change(d => {
-    if (!d.files) d.files = {}
-    delete d.files[name]
+    for (const entry of affected) {
+      d[`entry:${entry.id}`] = { kind: entry.kind, path: path + entry.path.slice(item.path.length) }
+    }
   })
+}
 
-  projectFiles.value = { ...docHandle.doc()!.files }
-  if (wasActiveFile) {
-    createEditorView('main.tex')
-    updateLocalCursor(0, 0)
+const images = new Map<string, Uint8Array>()
+async function deleteFile(item: Entry) {
+  if (readOnly.value || !docHandle || item.id === 'main.tex') return
+  if (item.kind === 'folder' && tree.value.some(i => i.path.startsWith(item.path + '/'))) {
+    return alert('Vaciá la carpeta antes de eliminarla.')
   }
+  if (!confirm(`¿Eliminar ${item.path}?`)) return
+  if (item.kind === 'image') {
+    try {
+      await imageRequest(docId.value, item.id)
+      images.delete(item.id)
+    } catch {
+      return alert('No se pudo eliminar la imagen.')
+    }
+  }
+  docHandle?.change(d => {
+    delete d[`entry:${item.id}`]
+    if (item.kind === 'text') delete d.files[item.id]
+  })
 }
 
 // Crear un estado inicial del editor
@@ -839,13 +835,29 @@ async function compileLatex() {
   compileLog.value = null
   showFullLog.value = false
 
-  const filesForCompile = {
-    ...projectFiles.value,
-    [activeFile.value]: view.value.state.doc.toString(),
-  }
-  const sourceName = activeFile.value
+  const sourceName = 'main.tex'
 
   try {
+    const filesForCompile: Record<string, string | Uint8Array> = Object.create(null)
+    const snapshot = tree.value
+    const paths = new Set<string>()
+    for (const item of snapshot) {
+      if (!validPath(item.path) || paths.has(item.path)) throw new Error(`Revisá la ruta duplicada o inválida: ${item.path}`)
+      paths.add(item.path)
+      if (item.kind === 'image' && !/\.(png|jpe?g)$/i.test(item.path)) throw new Error(`Imagen inválida: ${item.path}`)
+      if (item.kind === 'text') filesForCompile[item.path] = item.id === activeFile.value
+        ? view.value.state.doc.toString() : projectFiles.value[item.id]!
+    }
+    await Promise.all(snapshot.filter(i => i.kind === 'image').map(async item => {
+      let bytes = images.get(item.id)
+      if (!bytes) {
+        const response = await fetch(imageUrl(docId.value, item.id), { signal: editorLoad.signal })
+        if (!response.ok) throw new Error(`No se pudo descargar ${item.path}`)
+        bytes = new Uint8Array(await response.arrayBuffer())
+        images.set(item.id, bytes)
+      }
+      filesForCompile[item.path] = bytes
+    }))
     const result = await compileProject(filesForCompile, sourceName, {
       signal: editorLoad.signal,
       onDownload: (progress) => { compilerDownload.value = progress },
@@ -894,16 +906,6 @@ function cleanup() {
     pdfBlobUrl = null
   }
   pdfPreviewUrl.value = ''
-}
-
-// Obtener icono según extensión del archivo
-function getFileIcon(fileName: string): string {
-  if (fileName.endsWith('.tex')) return '📄'
-  if (fileName.endsWith('.bib')) return '📚'
-  if (fileName.endsWith('.cls') || fileName.endsWith('.sty')) return '⚙️'
-  if (fileName.match(/\.(png|jpg|jpeg|gif|svg)$/i)) return '🖼️'
-  if (fileName.endsWith('.pdf')) return '📕'
-  return '📝'
 }
 
 function waitForSyncPeer(adapter: BrowserWebSocketClientAdapter, signal: AbortSignal): Promise<void> {
@@ -1030,6 +1032,7 @@ async function initEditor() {
       if (!doc?.files) return
 
       projectFiles.value = { ...doc.files }
+      for (const id of images.keys()) if (!doc[`entry:${id}`]) images.delete(id)
       currentDoc.value = doc
       queueMicrotask(refreshCursors)
 
@@ -1223,25 +1226,8 @@ onMounted(() => {
     >
       <!-- Files Sidebar -->
       <div v-if="!filesSidebarCollapsed" id="files-sidebar" class="panel files-sidebar">
-        <div class="panel-header">
-          <button v-if="!readOnly" class="btn btn-small btn-secondary" @click="createFile" aria-label="Nuevo archivo" title="Nuevo archivo">+</button>
-        </div>
-        <div class="files-list">
-          <div 
-            v-for="fileName in fileNames"
-            :key="fileName"
-            class="file-item"
-            :class="{ active: activeFile === fileName }"
-            @click="switchFile(fileName)"
-            @contextmenu.prevent="deleteFile(fileName)"
-            :title="fileName"
-          >
-            <span class="file-icon" style="user-select: text;">{{ getFileIcon(fileName) }}</span>
-            <span class="file-name" style="user-select: text;">{{ fileName }}</span>
-            <span v-if="fileName === 'main.tex'" class="file-main-badge">main</span>
-            <span v-if="!readOnly && fileName !== 'main.tex'" class="file-delete" @click.stop="deleteFile(fileName)" title="Eliminar">×</span>
-          </div>
-        </div>
+        <ProjectExplorer :items="tree" :active="activeFile" :project="docId" :readonly="readOnly" :uploads="usesProjectLinks"
+          @open="switchFile" @create="createFile" @move="moveFile" @remove="deleteFile" />
       </div>
 
       <div
@@ -1261,7 +1247,7 @@ onMounted(() => {
       <!-- Editor Panel -->
       <div class="panel editor-panel">
         <div class="panel-header">
-          Editor LaTeX: {{ activeFile }}{{ readOnly ? ' · Solo lectura' : '' }}
+          Editor LaTeX: {{ activePath }}{{ readOnly ? ' · Solo lectura' : '' }}
         </div>
         <div v-if="editorLoadFailed" class="editor-load-status" role="alert">
           {{ editorLoadMessage }}
@@ -1779,29 +1765,6 @@ onMounted(() => {
     min-width: 0;
   }
 
-  .files-sidebar .panel-header {
-    padding: 8px 6px;
-    font-size: 0;
-  }
-
-  .files-sidebar .panel-header .btn {
-    font-size: 13px;
-  }
-
-  .file-item {
-    gap: 4px;
-    padding: 6px 4px;
-  }
-
-  .file-main-badge {
-    display: none;
-  }
-
-  .file-delete {
-    flex: 0 0 14px;
-    width: 14px;
-  }
-
   .panel-resizer {
     display: block;
   }
@@ -1883,100 +1846,6 @@ onMounted(() => {
   overflow: hidden;
   display: flex;
   flex-direction: column;
-}
-
-.files-sidebar .panel-header {
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
-  padding: 5px 10px;
-  justify-content: flex-end;
-  min-height: 42px;
-  box-sizing: border-box;
-}
-
-.files-sidebar .panel-header .btn {
-  width: 28px;
-  height: 28px;
-  display: inline-flex;
-  justify-content: center;
-  padding: 0;
-  font-size: 18px;
-}
-
-.files-list {
-  flex: 1;
-  overflow-y: auto;
-  padding: 10px 7px;
-}
-
-.file-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
-  border-radius: 5px;
-  color: var(--text);
-  cursor: pointer;
-  transition: background 0.15s;
-  position: relative;
-  user-select: none;
-}
-
-.file-item:hover {
-  background: var(--surface-raised);
-}
-
-.file-item.active {
-  background: var(--accent-bg);
-  color: #ff9bb5;
-  font-weight: 500;
-}
-
-.file-icon {
-  font-size: 14px;
-  width: 18px;
-  text-align: center;
-  color: #c5a2ff;
-}
-
-.file-name {
-  flex: 1;
-  font-size: 13px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.file-main-badge {
-  font-size: 10px;
-  background: var(--accent-bg);
-  color: #ff9bb5;
-  padding: 1px 6px;
-  border-radius: 10px;
-  font-weight: 600;
-}
-
-.file-delete {
-  width: 18px;
-  height: 18px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 4px;
-  color: var(--text);
-  font-size: 16px;
-  line-height: 1;
-  opacity: 0;
-  transition: all 0.15s;
-}
-
-.file-item:hover .file-delete {
-  opacity: 1;
-}
-
-.file-delete:hover {
-  background: #321723;
-  color: #ff9bb5;
 }
 
 /* Presence / Usuarios conectados */
