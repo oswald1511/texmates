@@ -103,8 +103,8 @@
     .tree-caret svg { width:12px }
     .name[aria-expanded=true] .tree-caret svg { transform:rotate(90deg) }
     .name[aria-expanded=true] .closed,.name[aria-expanded=false] .opened { display:none }
-    .code { padding:4px 0; font:16px/1.4 Consolas,monospace; white-space:pre; overflow:auto; flex:1; min-height:276px; background:linear-gradient(90deg,var(--panel) 46px,transparent 46px) }
-    .line { color:var(--secundario); text-align:right; padding-right:18px; margin-right:14px; user-select:none; display:inline-block; width:46px }
+    .code { --gutter:calc(2ch + 12px); padding:4px 0; font:16px/1.4 Consolas,monospace; white-space:pre; overflow:auto; flex:1; min-height:276px; background:linear-gradient(90deg,var(--panel) var(--gutter),transparent var(--gutter)) }
+    .line { color:var(--secundario); text-align:right; padding-inline:6px; margin-right:8px; user-select:none; display:inline-block; width:var(--gutter) }
     .command { color:var(--violeta) }
     .brace { color:var(--miel) }
     .pdf-toolbar { display:flex; align-items:center; flex-wrap:wrap; gap:4px; padding:5px; background:var(--panel); font-size:12px }
