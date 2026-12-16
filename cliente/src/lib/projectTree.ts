@@ -42,14 +42,14 @@ export function imageUrl(project: string, id: string) {
   return `/proyectos/${project}/imagenes/${id}`
 }
 
-export async function imageRequest(project: string, id: string, file?: File) {
-  const response = await fetch(imageUrl(project, id).replace(/\/$/, ''), {
-    method: file ? 'POST' : 'DELETE',
+export async function uploadImage(project: string, file: File) {
+  const response = await fetch(`/proyectos/${project}/imagenes`, {
+    method: 'POST',
     headers: { Authorization: `Bearer ${location.hash.slice(1)}` },
     body: file,
   })
   if (!response.ok) throw new Error(response.status === 413
     ? 'Límite de imágenes: 5 MB por archivo, 25 MB activos y 50 MB en el historial.'
     : response.status === 415 ? 'La imagen debe ser PNG o JPG.' : 'No se pudo guardar el cambio. Volvé a intentar.')
-  return file ? (await response.json()).id as string : ''
+  return (await response.json()).id as string
 }

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
-import { basename, imageRequest, imageUrl, join, parent, validPath, type Entry } from '../lib/projectTree'
+import { basename, uploadImage, imageUrl, join, parent, validPath, type Entry } from '../lib/projectTree'
 
 const props = defineProps<{ items: Entry[]; active: string; project: string; readonly: boolean; uploads: boolean; remove: (item: Entry) => Promise<void> }>()
 const emit = defineEmits<{
@@ -169,7 +169,7 @@ async function upload(files: FileList | null, dir: string) {
       if (kind === 'image' && file.type !== (/\.png$/i.test(file.name) ? 'image/png' : 'image/jpeg')) {
         throw new Error('El formato de la imagen no coincide con la extensión.')
       }
-      const id = kind === 'image' ? await imageRequest(props.project, '', file) : crypto.randomUUID()
+      const id = kind === 'image' ? await uploadImage(props.project, file) : crypto.randomUUID()
       emit('create', { id, kind, path }, kind === 'text' ? await file.text() : '')
       expand(dir)
     }
@@ -248,7 +248,9 @@ function copy(path: string) {
     <dialog ref="modal" class="file-dialog" aria-labelledby="file-dialog-title" @cancel="saving && $event.preventDefault()">
       <form v-if="action" @submit.prevent="submit">
         <h2 id="file-dialog-title">{{ title }}</h2>
-        <p v-if="action.type === 'remove'">¿Querés eliminar <strong>{{ action.item.path }}</strong>?</p>
+        <p v-if="action.type === 'remove'">¿Querés eliminar <strong>{{ action.item.path }}</strong>?
+          <span v-if="uploads">Antes de eliminarlo se guardará una versión en el historial.</span>
+        </p>
         <template v-else-if="action.type !== 'message'">
           <label for="entry-name">Nombre</label>
           <input id="entry-name" ref="nameField" v-model="draft" autocomplete="off" spellcheck="false"

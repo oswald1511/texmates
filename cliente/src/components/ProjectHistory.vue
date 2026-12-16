@@ -22,7 +22,7 @@ const confirming = ref(false)
 const selectedVersion = computed(() => versions.value.find(v => v.id === selected.value))
 const label = (v: Version) => `${v.name} · ${new Date(v.date).toLocaleString('es-AR')}${v.author ? ' · ' + v.author : ''}`
 
-async function load(action?: 'save' | 'restore') {
+async function load(action?: 'save' | 'restore' | 'recover') {
   if (busy.value) return
   error.value = ''
   busy.value = true
@@ -31,17 +31,18 @@ async function load(action?: 'save' | 'restore') {
     const response = await fetch(`/proyectos/${props.project}/historial`, {
       method: action ? 'POST' : 'GET', headers,
       body: action && JSON.stringify({ action, name: name.value.trim(), author: props.author,
-        id: selected.value, heads: current.value.heads }),
+        id: selected.value, item: file.value, heads: current.value.heads }),
     })
     if (response.status === 409) throw new Error('El proyecto cambió o aún está sincronizando. Actualizá el historial y revisá los cambios.')
     if (response.status === 413) throw new Error('Faltan imágenes o no hay espacio suficiente para restaurar esta versión.')
+    if (response.status === 422) throw new Error('La ruta recuperada sería demasiado larga. Renombrá el elemento que ocupa su lugar.')
     if (response.status === 403) throw new Error('Necesitás el enlace de edición para consultar el historial.')
     if (!response.ok) throw new Error('No se pudo acceder al historial. Volvé a intentar.')
-    versions.value = await response.json()
-    if (action === 'restore') {
+    if (action === 'restore' || action === 'recover') {
       dialog.value?.close()
       return
     }
+    versions.value = await response.json()
     current.value = props.projectAt()
     if (action === 'save') name.value = ''
     if (!selected.value || action === 'save') selected.value = versions.value[0]?.id ?? ''
@@ -143,7 +144,7 @@ const lines = computed(() => {
       </div>
       <p v-if="!left || !right" role="alert">La versión todavía no se sincronizó. Actualizá el historial.</p>
       <template v-else>
-        <select v-model="file" aria-label="Archivo para comparar">
+        <select v-model="file" :disabled="busy" aria-label="Archivo para comparar">
           <option v-for="entry in changes" :key="entry.id" :value="entry.id">{{ entry.status ? `${entry.status} · ` : '' }}{{ entry.path }}</option>
         </select>
         <div class="diff">
@@ -168,6 +169,10 @@ const lines = computed(() => {
           </template>
           <template v-else>
             <span>{{ changes.filter(entry => entry.status).length }} elementos con cambios</span>
+            <button v-if="!compare && item?.a && !item.b && !item.id.startsWith('implicit:')"
+              class="primary" :disabled="busy" @click="load('recover')">
+              {{ item.kind === 'folder' ? 'Recuperar carpeta vacía' : 'Recuperar archivo' }}
+            </button>
             <button :disabled="busy" @click="confirming = true">Restaurar versión seleccionada</button>
           </template>
         </footer>

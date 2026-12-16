@@ -220,7 +220,7 @@ export async function createProjectLinks(repo: Repo, origin: string, file: strin
             res.writeHead(403).end()
             return
           }
-          await projectImage(req, res, directory(id), active, write ? state.archived() : new Set(), state.removeImage, image[2])
+          await projectImage(req, res, directory(id), active, write ? state.archived() : new Set(), image[2])
         }
         if (write) await state.serialize(serve)
         else await serve()

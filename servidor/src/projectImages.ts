@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { mkdir, readFile, readdir, stat, unlink, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { join } from 'node:path'
 import type { Project } from './history.js'
@@ -43,19 +43,12 @@ export async function checkImages(directory: string, active: string[], archived:
 }
 
 export async function projectImage(req: IncomingMessage, res: ServerResponse, directory: string,
-  active: string[], archived: Set<string>, removeImage: (name: string) => Promise<void>, name?: string) {
+  active: string[], archived: Set<string>, name?: string) {
   const end = (status: number) => { res.writeHead(status).end() }
   if (name) {
     if (!imageName.test(name)) return end(404)
     const path = join(directory, name)
     try {
-      if (req.method === 'DELETE') {
-        if (!active.includes(name)) return end(409)
-        if (archived.has(name) && !await checkImages(directory, active.filter(id => id !== name), archived)) return end(413)
-        await removeImage(name)
-        if (!archived.has(name)) await unlink(path)
-        return end(204)
-      }
       if (req.method !== 'GET') return end(405)
       const bytes = await readFile(path)
       res.writeHead(200, {

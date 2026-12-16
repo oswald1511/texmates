@@ -17,7 +17,7 @@ import { BrowserWebSocketClientAdapter } from '@automerge/automerge-repo-network
 import { automergeSyncPlugin, type DocHandle as CodeMirrorDocHandle } from '@automerge/automerge-codemirror'
 import { compileProject } from '../lib/browserLatex'
 import ProjectExplorer from './ProjectExplorer.vue'
-import { entries, imageRequest, imageUrl, validPath, type Entry, type TreeData } from '../lib/projectTree'
+import { entries, imageUrl, validPath, type Entry, type TreeData } from '../lib/projectTree'
 import { usesProjectLinks, webSocketUrl } from '../lib/webSocketUrl'
 
 const loadPreview = () => import('./PdfPreview.vue')
@@ -749,9 +749,15 @@ async function deleteFile(item: Entry) {
   if (item.kind === 'folder' && tree.value.some(i => i.path.startsWith(item.path + '/'))) {
     throw new Error('Vaciá la carpeta antes de eliminarla.')
   }
-  if (item.kind === 'image') {
-    await imageRequest(docId.value, item.id)
-    images.delete(item.id)
+  if (usesProjectLinks) {
+    const response = await fetch(`/proyectos/${docId.value}/historial`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${location.hash.slice(1)}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'remove', item: item.id, heads: docHandle.heads(), author: currentUserName.value }),
+    })
+    if (response.status === 409) throw new Error('El proyecto está cambiando. Revisá el archivo y volvé a intentar.')
+    if (response.status === 413) throw new Error('No hay espacio para conservar la imagen en el historial.')
+    if (!response.ok) throw new Error('No se pudo confirmar el borrado. Revisá el historial.')
     return
   }
   docHandle?.change(d => {
