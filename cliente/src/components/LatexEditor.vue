@@ -1240,7 +1240,6 @@ onMounted(() => {
               :style="{ backgroundColor: color.value }">
           </label>
         </fieldset>
-        <ThemeToggle class="profile-theme" />
         <footer>
           <button v-if="currentUserName" type="button" class="btn btn-secondary" @click="profile?.close()">Cancelar</button>
           <button type="submit" class="btn btn-primary" :disabled="!profileName.trim() || (!!currentUserName && !presenceConnected)">
@@ -1324,6 +1323,7 @@ onMounted(() => {
             <span class="presence-indicator" :style="{ backgroundColor: cursor.userColor }"></span>
           </div>
         </div>
+        <ThemeToggle />
         <!-- Usuario actual -->
         <button v-if="presenceConnected" type="button" class="presence-avatar current-user" :style="{ backgroundColor: currentUserColor }"
           :title="`${currentUserName} · Editar perfil`" aria-label="Editar perfil" @click="openProfile">
@@ -1624,7 +1624,6 @@ onMounted(() => {
   border-color:var(--compile);
 }
 .toolbar-center .btn-primary:hover:not(:disabled) { background:#ffc757; border-color:#ffc757 }
-.profile-theme { margin-top:14px }
 
 .btn-secondary {
   background: var(--surface-raised);
