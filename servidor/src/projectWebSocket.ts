@@ -1,7 +1,7 @@
 import { decodeSyncMessage } from '@automerge/automerge'
 import { cbor } from '@automerge/automerge-repo'
 import { NodeWSServerAdapter } from '@automerge/automerge-repo-network-websocket'
-import type { WebSocket } from 'ws'
+import { WebSocket } from 'ws'
 import type { ProjectGrant } from './projectLinks.js'
 
 export class ProjectWebSocket extends NodeWSServerAdapter {
@@ -13,6 +13,7 @@ export class ProjectWebSocket extends NodeWSServerAdapter {
   }
 
   override receiveMessage(bytes: Uint8Array, socket: WebSocket) {
+    if (socket.readyState !== WebSocket.OPEN) return
     const grant = this.grants.get(socket)
     try {
       const incoming = cbor.decode(bytes)

@@ -81,7 +81,8 @@ const testAccess = isTest && !useProjectLinks
   ? createTestAccess(testOrigin, join(dataDir, '..', `invitacion-${testName}.txt`), storageStatus)
   : null
 const projectLinks = useProjectLinks
-  ? await createProjectLinks(repo, testOrigin, join(dataDir, '..', `${testName}-proyectos.json`), storageStatus)
+  ? await createProjectLinks(repo, testOrigin, join(dataDir, '..', `${testName}-proyectos.json`), storageStatus,
+    id => storageAdapter.removeRange([id]))
   : null
 const hasAssets = projectLinks?.hasAssets ?? testAccess?.hasSession
 const testFrontend = hasAssets
@@ -145,17 +146,20 @@ httpServer.on('upgrade', (request, socket, head) => {
   if (route?.action === 'presence' && grant) request.url = `/presence?doc=${grant.id}`
   if (route?.action === 'lectura' && grant && projectLinks) {
     readers.handleUpgrade(request, socket, head, ws => {
+      projectLinks.connect(grant.id, ws)
       ws.on('error', () => ws.terminate())
       void projectLinks.watch(grant.id, ws).catch(() => ws.close(1011, 'Documento no disponible'))
     })
   } else if (path === '/presence' || route?.action === 'presence') {
     presenceServer.handleUpgrade(request, socket, head, ws => {
+      if (grant) projectLinks?.connect(grant.id, ws)
       presenceServer.emit('connection', ws, request)
     })
   } else if (path === (testAccess ? '/sync' : '/') || route?.action === 'sync') {
     // Una pestaña abierta puede reconectarse sin volver a pedir /acceso.
     if (grant && projectLinks) void projectLinks.track(grant.id).catch(() => socket.destroy())
     wsServer.handleUpgrade(request, socket, head, ws => {
+      if (grant) projectLinks?.connect(grant.id, ws)
       if (grant) scopedAdapter?.authorize(ws, grant)
       wsServer.emit('connection', ws, request)
     })

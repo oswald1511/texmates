@@ -10,6 +10,7 @@ const docId = ref('')
 const showUrl = ref('')
 const creating = ref(false)
 const projectError = ref('')
+const projectName = ref('')
 
 // Tipo para el proyecto multi-archivo
 type ProjectData = {
@@ -23,7 +24,7 @@ async function crearNuevoDocumento() {
   
   try {
     if (usesProjectLinks) {
-      const result = await fetch('/proyectos', { method: 'POST' })
+      const result = await fetch('/proyectos', { method: 'POST', body: projectName.value.trim() })
       if (result.status === 429) {
         projectError.value = 'Se crearon varios documentos hace un momento. Probá de nuevo en un minuto.'
         return
@@ -157,7 +158,10 @@ function copiarId() {
 
       <div class="card">
         <h2>Crear nuevo documento</h2>
-        <button class="create-button" @click="crearNuevoDocumento" :disabled="creating">
+        <label v-if="usesProjectLinks">Nombre del proyecto
+          <input v-model="projectName" maxlength="80" placeholder="Trabajo práctico" @keyup.enter="!creating && projectName.trim() && crearNuevoDocumento()">
+        </label>
+        <button class="create-button" @click="crearNuevoDocumento" :disabled="creating || (usesProjectLinks && !projectName.trim())">
           {{ creating ? 'Creando...' : 'Crear documento' }}
         </button>
         <p v-if="projectError" role="alert">{{ projectError }}</p>
@@ -193,6 +197,7 @@ function copiarId() {
 </template>
 
 <style scoped>
+.card input { display:block; box-sizing:border-box; width:100%; padding:12px; margin:8px 0 16px; background:var(--bg); color:var(--text-h); border:1px solid var(--border); border-radius:8px; font:inherit }
 .home-container {
   min-height: 100svh;
   box-sizing: border-box;

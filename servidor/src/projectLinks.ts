@@ -1,5 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { dirname } from 'node:path'
 import type { Repo } from '@automerge/automerge-repo'
@@ -8,9 +8,9 @@ import { openHistory } from './history.js'
 import type { WebSocket } from 'ws'
 
 export type ProjectGrant = { id: string; role: 'edit' | 'view' }
-type ProjectKeys = { editHash: string; view: string }
+type ProjectKeys = { editHash: string; view: string; name?: string; deleting?: boolean }
 const tokenFormat = /^[A-Za-z0-9_-]{43}$/
-const projectRoute = /^\/proyectos\/([1-9A-HJ-NP-Za-km-z]{1,64})\/(acceso|sync|presence|lectura|historial)$/
+const projectRoute = /^\/proyectos\/([1-9A-HJ-NP-Za-km-z]{1,64})\/(acceso|sync|presence|lectura|historial|proyecto)$/
 const maxProjects = 30
 
 export function projectPath(path: string) {
@@ -41,7 +41,16 @@ function rateLimit(maximum: number) {
   }
 }
 
-export async function createProjectLinks(repo: Repo, origin: string, file: string, storageStatus: () => number) {
+async function readName(req: IncomingMessage) {
+  if (!(Number(req.headers['content-length']) <= 320)) return ''
+  req.setEncoding('utf8')
+  let name = ''
+  for await (const part of req) name += part
+  return name === name.trim() && name.length <= 80 && !/[\x00-\x1f\x7f]/.test(name) ? name : ''
+}
+
+export async function createProjectLinks(repo: Repo, origin: string, file: string, storageStatus: () => number,
+  clearDocument: (id: string) => Promise<void>) {
   const keys = new Map<string, ProjectKeys>(Object.entries(await readFile(file, 'utf8')
     .then(text => JSON.parse(text) as Record<string, ProjectKeys>)
     .catch((error: NodeJS.ErrnoException) => {
@@ -59,10 +68,39 @@ export async function createProjectLinks(repo: Repo, origin: string, file: strin
   const allowVersion = rateLimit(60)
   const histories = new Map<string, ReturnType<typeof openHistory>>()
   const directory = (id: string) => `${file}.imagenes/${hash(id).toString('hex')}`
+  const versions = (id: string) => `${file}.${hash(id).toString('hex')}.versiones`
+  const sockets = new Map<string, Set<WebSocket>>()
+  function connect(id: string, socket: WebSocket) {
+    const group = sockets.get(id) ?? new Set<WebSocket>()
+    sockets.set(id, group)
+    group.add(socket)
+    socket.once('close', () => group.delete(socket))
+  }
+
+  async function persist(id: string, project?: ProjectKeys) {
+    const next = Object.fromEntries(keys)
+    if (project) next[id] = project
+    else delete next[id]
+    await writeFile(`${file}.tmp`, JSON.stringify(next), { mode: 0o600 })
+    await rename(`${file}.tmp`, file)
+    if (project) keys.set(id, project)
+    else keys.delete(id)
+  }
+
+  async function purge(id: string) {
+    if (!/^[1-9A-HJ-NP-Za-km-z]{10,64}$/.test(id)) throw new Error('Identificador inválido')
+    await clearDocument(id)
+    await rm(directory(id), { recursive: true, force: true })
+    await rm(versions(id), { force: true })
+    await rm(`${versions(id)}.tmp`, { force: true })
+    await persist(id)
+  }
+  // Si se interrumpió la limpieza, terminarla antes de aceptar conexiones.
+  for (const [id, project] of keys) if (project.deleting) await purge(id)
   function history(id: string) {
     let pending = histories.get(id)
     if (!pending) {
-      pending = openHistory(repo, id, `${file}.${hash(id).toString('hex')}.versiones`, directory(id))
+      pending = openHistory(repo, id, versions(id), directory(id))
       histories.set(id, pending)
       pending.catch(() => histories.delete(id))
     }
@@ -72,7 +110,7 @@ export async function createProjectLinks(repo: Repo, origin: string, file: strin
 
   function grant(id: string, token: string): ProjectGrant | null {
     const project = keys.get(id)
-    if (!project || !tokenFormat.test(token)) return null
+    if (!project || project.deleting || !tokenFormat.test(token)) return null
     const supplied = hash(token)
     if (timingSafeEqual(supplied, Buffer.from(project.editHash, 'hex'))) return { id, role: 'edit' }
     if (timingSafeEqual(supplied, hash(project.view))) return { id, role: 'view' }
@@ -84,7 +122,8 @@ export async function createProjectLinks(repo: Repo, origin: string, file: strin
   const sendJson = (res: ServerResponse, status: number, body: object) =>
     res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(body))
 
-  function create(res: ServerResponse) {
+  function create(res: ServerResponse, name: string) {
+    if (!name) { res.writeHead(400).end(); return }
     if (!allowCreate()) {
       res.writeHead(429).end()
       return
@@ -106,11 +145,7 @@ export async function createProjectLinks(repo: Repo, origin: string, file: strin
       try {
         await repo.flush([doc.documentId])
         await mkdir(dirname(file), { recursive: true })
-        const next = Object.fromEntries(keys)
-        next[doc.documentId] = project
-        await writeFile(`${file}.tmp`, JSON.stringify(next), { mode: 0o600 })
-        await rename(`${file}.tmp`, file)
-        keys.set(doc.documentId, project)
+        await persist(doc.documentId, { ...project, name })
       } catch (error) {
         repo.delete(doc.documentId)
         throw error
@@ -123,6 +158,39 @@ export async function createProjectLinks(repo: Repo, origin: string, file: strin
 
   async function handleRequest(req: IncomingMessage, res: ServerResponse) {
     const route = projectPath(req.url ?? '')
+    if (route?.action === 'proyecto') {
+      const { id } = route
+      const token = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1] ?? ''
+      if (!['POST', 'DELETE'].includes(req.method ?? '') || req.headers.origin !== origin
+        || grant(id, token)?.role !== 'edit' || hasGrant(req, id)?.role !== 'edit') {
+        res.writeHead(403).end()
+        return true
+      }
+      const name = await readName(req)
+      const pending = queue.then(async () => {
+        const project = keys.get(id)
+        if (!name || !project || project.deleting || (req.method === 'DELETE' ? name !== project.name : !!project.name)) {
+          res.writeHead(409).end()
+          return
+        }
+        if (req.method === 'POST') await persist(id, { ...project, name })
+        else {
+          const state = await history(id)
+          await state.serialize(async () => {
+            await persist(id, { ...project, deleting: true })
+            for (const socket of sockets.get(id) ?? []) socket.close(4004, 'Proyecto eliminado')
+            sockets.delete(id)
+            state.dispose()
+            histories.delete(id)
+            await purge(id)
+          })
+        }
+        res.writeHead(204).end()
+      })
+      queue = pending.catch(() => {})
+      await pending
+      return true
+    }
     if (route?.action === 'historial') {
       res.setHeader('Cache-Control', 'no-store')
       const token = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1] ?? ''
@@ -174,7 +242,7 @@ export async function createProjectLinks(repo: Repo, origin: string, file: strin
       return true
     }
     if (createProject) {
-      await create(res)
+      await create(res, await readName(req))
       return true
     }
     if (!route || !allowLogin()) {
@@ -199,12 +267,14 @@ export async function createProjectLinks(repo: Repo, origin: string, file: strin
     ])
     sendJson(res, 200, {
       role: access.role,
+      name: keys.get(route.id)?.name,
       view: access.role === 'edit' ? link(route.id, keys.get(route.id)!.view) : undefined,
     })
     return true
   }
 
   return {
+    connect,
     handleRequest,
     watch: async (id: string, socket: WebSocket) => (await history(id)).watch(socket),
     track: (id: string) => history(id),

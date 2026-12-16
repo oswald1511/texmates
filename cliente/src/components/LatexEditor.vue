@@ -188,7 +188,45 @@ const downloadLabel = computed(() => {
 })
 const compileError = ref<string | null>(null)
 const compileLog = ref<string | null>(null)
-const showFullLog = ref(false)
+import { latexErrors, type LatexIssue } from '../lib/latexErrors'
+const report = ref<'errors' | 'log' | null>(null)
+const issues = ref<LatexIssue[]>([])
+const compiledIds = new Map<string, string>()
+function jump(issue: LatexIssue) {
+  const id = compiledIds.get(issue.path ?? '')
+  if (!id || !issue.line || !Object.hasOwn(projectFiles.value, id)) return
+  switchFile(id)
+  const cm = view.value
+  if (!cm || issue.line > cm.state.doc.lines) return
+  cm.dispatch({ selection: { anchor: cm.state.doc.line(issue.line).from }, scrollIntoView: true })
+  cm.focus()
+}
+const projectName = ref('')
+const confirmation = ref('')
+const settings = ref<HTMLDialogElement>()
+const saving = ref(false)
+const settingsError = ref('')
+async function updateProject() {
+  const deleting = !!projectName.value
+  if (saving.value || (deleting && confirmation.value !== projectName.value)) return
+  saving.value = true
+  settingsError.value = ''
+  try {
+    const response = await fetch(`/proyectos/${docId.value}/proyecto`, {
+      method: deleting ? 'DELETE' : 'POST',
+      headers: { Authorization: `Bearer ${location.hash.slice(1)}` },
+      body: deleting ? confirmation.value : confirmation.value.trim(),
+    })
+    if (!response.ok) throw new Error()
+    if (deleting) location.replace('/')
+    else {
+      projectName.value = confirmation.value.trim()
+      settings.value?.close()
+    }
+  } catch {
+    settingsError.value = 'No se pudo confirmar la operación. Recargá el proyecto para revisar su estado.'
+  } finally { saving.value = false }
+}
 const showPreview = ref(true) // toggle para mostrar/ocultar preview
 const mobilePanel = ref<'editor' | 'preview'>('editor')
 const pdfPreviewUrl = ref('')
@@ -643,7 +681,11 @@ function connectPresence() {
       refreshCursors()
     }
   }
-  socket.onclose = () => {
+  socket.onclose = event => {
+    if (event.code === 4004) {
+      if (!saving.value) location.replace('/')
+      return
+    }
     if (presenceSocket !== socket) return
     presenceSocket = null
     presenceConnected.value = false
@@ -835,7 +877,9 @@ async function compileLatex() {
   isLoadingCompiler.value = true
   compileError.value = null
   compileLog.value = null
-  showFullLog.value = false
+  report.value = null
+  issues.value = []
+  compiledIds.clear()
 
   const sourceName = 'main.tex'
 
@@ -844,6 +888,7 @@ async function compileLatex() {
     const snapshot = tree.value
     const paths = new Set<string>()
     for (const item of snapshot) {
+      if (item.kind === 'text') compiledIds.set(item.path, item.id)
       if (!validPath(item.path) || paths.has(item.path)) throw new Error(`Revisá la ruta duplicada o inválida: ${item.path}`)
       paths.add(item.path)
       if (item.kind === 'image' && !/\.(png|jpe?g)$/i.test(item.path)) throw new Error(`Imagen inválida: ${item.path}`)
@@ -870,6 +915,8 @@ async function compileLatex() {
     })
     if (editorLoad.signal.aborted) return
 
+    compileLog.value = result.log || ''
+    issues.value = latexErrors(compileLog.value, [...compiledIds.keys()])
     if (result.success && result.pdf) {
       // Limpiar URL anterior si existe
       if (pdfBlobUrl) {
@@ -882,13 +929,16 @@ async function compileLatex() {
       compileError.value = null
     } else {
       compileError.value = result.log.match(/^! .+/m)?.[0] || 'Error de compilación LaTeX'
-      compileLog.value = result.log || ''
     }
   } catch (error) {
     if (editorLoad.signal.aborted) return
     compileError.value = error instanceof Error ? error.message : 'No se pudo iniciar BusyTeX'
-    console.error('Error compilando:', error)
   } finally {
+    if (compileError.value && !issues.value.length) issues.value = [{ message: compileError.value }]
+    if (issues.value.length) {
+      report.value = 'errors'
+      mobilePanel.value = 'editor'
+    }
     compilerDownload.value = null
     isLoadingCompiler.value = false
     isCompiling.value = false
@@ -944,6 +994,7 @@ async function authorizeProject(id: string, signal: AbortSignal) {
   if (!response.ok) throw new Error('El enlace no es válido o el documento ya no está disponible.')
   const access = await response.json()
   readOnly.value = access.role === 'view'
+  projectName.value = access.name ?? ''
   viewLink.value = access.view ?? ''
 }
 
@@ -1268,20 +1319,23 @@ onMounted(() => {
       {{ downloadLabel }}. La primera descarga puede tardar unos minutos.
     </p>
 
-    <!-- Error banner -->
-    <div v-if="compileError" class="error-banner">
-      <div class="error-header">
-        <span>Error de compilación</span>
-        <button class="btn btn-small" @click="compileError = null; compileLog = null">Cerrar</button>
-      </div>
-      <pre class="error-message">{{ compileError }}</pre>
-      <div v-if="compileLog" class="error-log">
-        <div @click="showFullLog = !showFullLog" class="log-toggle">
-          {{ showFullLog ? 'Ocultar log completo' : 'Ver log completo' }}
-        </div>
-        <pre v-show="showFullLog">{{ compileLog }}</pre>
-      </div>
-    </div>
+    <dialog ref="settings" class="profile-dialog" @cancel="saving && $event.preventDefault()">
+      <form @submit.prevent="updateProject">
+        <h2>{{ projectName ? 'Eliminar proyecto' : 'Asignar nombre al proyecto' }}</h2>
+        <p v-if="projectName">Se eliminarán los archivos, las imágenes y el historial para todos. Esta acción es irreversible.</p>
+        <label>{{ projectName ? `Escribí el nombre exacto: ${projectName}` : 'Nombre del proyecto' }}
+          <input v-model="confirmation" maxlength="80" required autocomplete="off" :disabled="saving">
+        </label>
+        <p v-if="settingsError" role="alert">{{ settingsError }}</p>
+        <footer>
+          <button type="button" class="btn btn-secondary" :disabled="saving" @click="settings?.close()">Cancelar</button>
+          <button class="btn btn-primary" :class="{ danger: projectName }"
+            :disabled="saving || !confirmation.trim() || (!!projectName && confirmation !== projectName)">
+            {{ projectName ? 'Eliminar definitivamente' : 'Guardar nombre' }}
+          </button>
+        </footer>
+      </form>
+    </dialog>
 
     <div v-if="showPreview" class="mobile-panel-switch" role="group" aria-label="Panel visible">
       <button
@@ -1332,7 +1386,11 @@ onMounted(() => {
       <!-- Editor Panel -->
       <div class="panel editor-panel">
         <div class="panel-header">
-          Editor LaTeX: {{ activePath }}{{ readOnly ? ' · Solo lectura' : '' }}
+          <span class="file-title">{{ projectName || 'Editor LaTeX' }} · {{ activePath }}{{ readOnly ? ' · Solo lectura' : '' }}</span>
+          <button v-if="usesProjectLinks && editorReady && !readOnly" class="btn btn-small btn-secondary"
+            :title="projectName ? 'Eliminar proyecto' : 'Asignar nombre al proyecto'"
+            :aria-label="projectName ? 'Eliminar proyecto' : 'Asignar nombre al proyecto'"
+            @click="confirmation = ''; settingsError = ''; settings?.showModal()">{{ projectName ? '⋯' : 'Nombrar' }}</button>
         </div>
         <div v-if="editorLoadFailed" class="editor-load-status" role="alert">
           {{ editorLoadMessage }}
@@ -1342,6 +1400,18 @@ onMounted(() => {
         </div>
         <p v-else-if="!editorReady" class="editor-load-status" role="status">Cargando documento…</p>
         <div ref="editor" class="editor-container"></div>
+        <section v-if="compileLog !== null || issues.length" class="report">
+          <button class="btn btn-small" :aria-pressed="report === 'errors'" @click="report = report === 'errors' ? null : 'errors'">Errores ({{ issues.length }})</button>
+          <button class="btn btn-small" :aria-pressed="report === 'log'" @click="report = report === 'log' ? null : 'log'">Log completo</button>
+          <pre v-if="report === 'log'">{{ compileLog || 'No se generó un log.' }}</pre>
+          <div v-if="report === 'errors'">
+            <p v-if="!issues.length">Sin errores.</p>
+            <button v-for="(issue,i) in issues" :key="i" class="issue"
+              :disabled="!issue.line || !issue.path || !Object.hasOwn(projectFiles, compiledIds.get(issue.path) ?? '')" @click="jump(issue)">
+              {{ issue.path }} {{ issue.line ? `· Línea ${issue.line}` : '' }} — {{ issue.message }}
+            </button>
+          </div>
+        </section>
       </div>
 
       <div
@@ -1564,71 +1634,6 @@ onMounted(() => {
   to { transform: rotate(360deg); }
 }
 
-/* Error Banner */
-.error-banner {
-  background: #321723;
-  border: 1px solid #804253;
-  border-radius: 8px;
-  padding: 12px 16px;
-  margin: 12px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  flex-shrink: 0;
-}
-
-.error-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-weight: 600;
-  color: #ff9bb5;
-}
-
-.error-message {
-  margin: 0;
-  font-family: var(--mono, monospace);
-  font-size: 13px;
-  color: #ffd4de;
-  white-space: pre-wrap;
-  word-break: break-word;
-  max-height: 150px;
-  overflow: auto;
-}
-
-.error-log {
-  border-top: 1px solid #804253;
-  padding-top: 8px;
-  margin-top: 4px;
-}
-
-.log-toggle {
-  cursor: pointer;
-  color: #ff9bb5;
-  font-size: 12px;
-  text-decoration: underline;
-  user-select: none;
-}
-
-.log-toggle:hover {
-  color: #ffd4de;
-}
-
-.error-log pre {
-  margin: 8px 0 0;
-  font-family: var(--mono, monospace);
-  font-size: 11px;
-  color: #ffd4de;
-  background: #20101b;
-  border: 1px solid #804253;
-  border-radius: 4px;
-  padding: 8px;
-  max-height: 300px;
-  overflow: auto;
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
 /* Main Content - Split View */
 .main-content {
   display: grid;
@@ -1730,6 +1735,8 @@ onMounted(() => {
 
 /* Editor Container - CodeMirror native structure reset */
 .editor-container {
+  flex:1;
+  min-height:0;
   display: flex !important;
   flex-direction: column !important;
   height: 100% !important;
@@ -1737,6 +1744,15 @@ onMounted(() => {
   overflow: hidden !important;
 }
 
+.file-title { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1 }
+.editor-panel > .panel-header { display:flex; align-items:center; gap:6px }
+.danger { background:#aa3154 }
+.report { border-top:1px solid var(--border); padding:6px; flex:none; background:var(--surface); text-align:left }
+.report button[aria-pressed=true] { color:var(--accent); background:var(--bg) }
+.report pre,.report div { margin:5px 0 0; max-height:25dvh; overflow:auto; font:12px/1.5 var(--mono); text-transform:none; user-select:text }
+.issue { display:block; width:100%; text-align:left; background:transparent; color:#ffacc3; padding:8px; border:0; overflow-wrap:anywhere; font:inherit }
+.issue:enabled { cursor:pointer; text-decoration:underline }
+.issue:enabled:hover { background:var(--bg) }
 .editor-container :deep(.cm-editor) {
   height: 100% !important;
   flex: 1 1 auto !important;
@@ -1947,7 +1963,7 @@ onMounted(() => {
 }
 .profile-dialog::backdrop { background: #05040db3; backdrop-filter: blur(3px); }
 .profile-dialog h2 { margin: 0 0 18px; font-size: 20px; line-height: 1.3; }
-#profile-name {
+.profile-dialog input:not([type]), #profile-name {
   display: block;
   box-sizing: border-box;
   width: 100%;

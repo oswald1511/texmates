@@ -58,8 +58,12 @@ export async function openHistory(repo: Repo, id: string, file: string, director
       throw error
     })
   let queue = Promise.resolve()
+  let disposed = false
   function serialize<T>(operation: () => Promise<T>) {
-    const pending = queue.then(operation)
+    const pending = queue.then(() => {
+      if (disposed) throw new Error('Proyecto eliminado')
+      return operation()
+    })
     queue = pending.then(() => {}, () => {})
     return pending
   }
@@ -80,7 +84,7 @@ export async function openHistory(repo: Repo, id: string, file: string, director
 
   let timer: NodeJS.Timeout | undefined
   function schedule() {
-    if (timer || matches(versions[0]?.heads)) return
+    if (disposed || timer || matches(versions[0]?.heads)) return
     timer = setTimeout(() => {
       timer = undefined
       void serialize(async () => {
@@ -159,5 +163,11 @@ export async function openHistory(repo: Repo, id: string, file: string, director
     handle.change(draft => { delete draft[`entry:${name}`] })
     await repo.flush([handle.documentId])
   }
-  return { request, watch, current, archived, serialize, removeImage }
+  function dispose() {
+    disposed = true
+    clearTimeout(timer)
+    handle.off('change', schedule)
+    repo.delete(handle.documentId)
+  }
+  return { request, watch, current, archived, serialize, removeImage, dispose }
 }
