@@ -1,0 +1,23 @@
+\documentclass{article}
+\usepackage[spanish]{babel}
+\usepackage{amsmath,graphicx,geometry,booktabs,siunitx,tikz,float,hyperref}
+\begin{document}
+\section{Medición del movimiento}
+\begin{align*}
+  x(t) &= A\cos(\omega t) & v(t) &= -A\omega\sin(\omega t)
+\end{align*}
+\begin{table}[H]
+\centering
+\begin{tabular}{lr}
+\toprule
+Magnitud & Valor \\
+\midrule
+Distancia & \qty{12}{\metre} \\
+\bottomrule
+\end{tabular}
+\end{table}
+\begin{tikzpicture}
+  \draw (0,0) -- (3,0);
+  \fill (2,0) circle (2pt);
+\end{tikzpicture}
+\end{document}
