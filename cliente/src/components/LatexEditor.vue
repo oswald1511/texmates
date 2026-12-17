@@ -18,6 +18,7 @@ import {
 import { BrowserWebSocketClientAdapter } from '@automerge/automerge-repo-network-websocket'
 import { automergeSyncPlugin, type DocHandle as CodeMirrorDocHandle } from '@automerge/automerge-codemirror'
 import { compileProject } from '../lib/browserLatex'
+import { compileRemote } from '../lib/remoteLatex'
 import ProjectExplorer from './ProjectExplorer.vue'
 import { entries, imageUrl, validPath, type Entry, type TreeData } from '../lib/projectTree'
 import { usesProjectLinks, webSocketUrl } from '../lib/webSocketUrl'
@@ -188,6 +189,7 @@ let shareTimer: number | undefined
 const projectStatus = ref('')
 let statusTimer: number | undefined
 const isCompiling = ref(false)
+let remoteCompiler = false
 const isLoadingCompiler = ref(false)
 const compilerDownload = ref<{ loaded: number; total: number } | null>(null)
 const downloadLabel = computed(() => {
@@ -889,9 +891,9 @@ async function compileLatex() {
   if (!view.value || isCompiling.value) return
   
   isCompiling.value = true
-  // Descargar el visor mientras el worker prepara el PDF.
+  // Descargar el visor mientras se prepara el PDF.
   void loadPreview().catch(() => {})
-  isLoadingCompiler.value = true
+  isLoadingCompiler.value = !remoteCompiler
   compileError.value = null
   compileLog.value = null
   report.value = null
@@ -912,7 +914,7 @@ async function compileLatex() {
       if (item.kind === 'text') filesForCompile[item.path] = item.id === activeFile.value
         ? view.value.state.doc.toString() : projectFiles.value[item.id]!
     }
-    await Promise.all(snapshot.filter(i => i.kind === 'image').map(async item => {
+    if (!remoteCompiler) await Promise.all(snapshot.filter(i => i.kind === 'image').map(async item => {
       let bytes = images.get(item.id)
       if (!bytes) {
         const response = await fetch(imageUrl(docId.value, item.id), { signal: editorLoad.signal })
@@ -922,7 +924,9 @@ async function compileLatex() {
       }
       filesForCompile[item.path] = bytes
     }))
-    const result = await compileProject(filesForCompile, sourceName, {
+    const result = remoteCompiler
+      ? await compileRemote(docId.value, snapshot, filesForCompile, editorLoad.signal)
+      : await compileProject(filesForCompile, sourceName, {
       signal: editorLoad.signal,
       onDownload: (progress) => { compilerDownload.value = progress },
       onCompilerReady: () => {
@@ -1010,6 +1014,7 @@ async function authorizeProject(id: string, signal: AbortSignal) {
   if (response.status === 429) throw new Error('Hubo demasiados intentos. Volvé a probar en un minuto.')
   if (!response.ok) throw new Error('El enlace no es válido o el documento ya no está disponible.')
   const access = await response.json()
+  remoteCompiler = access.remoteCompiler === true
   readOnly.value = access.role === 'view'
   projectName.value = access.name ?? ''
   viewLink.value = access.view ?? ''

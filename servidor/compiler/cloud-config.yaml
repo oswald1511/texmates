@@ -1,0 +1,54 @@
+#cloud-config
+ssh_pwauth: false
+disable_root: true
+ssh_deletekeys: false
+write_files:
+  - path: /usr/local/sbin/texmates-job
+    permissions: '0755'
+    encoding: b64
+    content: JOB_BASE64
+  - path: /opt/texmates/compile.py
+    permissions: '0644'
+    encoding: b64
+    content: PYTHON_BASE64
+  - path: /etc/ssh/sshd_config.d/00-texmates.conf
+    permissions: '0644'
+    content: |
+      AllowUsers compiler@192.168.247.1
+      AuthenticationMethods publickey
+      PasswordAuthentication no
+      PermitRootLogin no
+      DisableForwarding yes
+      PermitTTY no
+      ForceCommand /usr/bin/sudo -n /usr/local/sbin/texmates-job
+  - path: /etc/sudoers.d/texmates
+    permissions: '0440'
+    content: |
+      compiler ALL=(root) NOPASSWD: /usr/local/sbin/texmates-job ""
+  - path: /home/compiler/.ssh/authorized_keys
+    owner: compiler:compiler
+    permissions: '0600'
+    content: |
+      restrict,from="192.168.247.1" PUBLIC_KEY
+runcmd:
+  - |
+    set -e
+    mount -o noexec,nodev,nosuid /dev/disk/by-label/CIDATA /mnt
+    exec >/mnt/setup.log 2>&1
+    trap 'sync; poweroff' EXIT
+    usermod -s /bin/sh compiler
+    chown compiler:compiler /home/compiler/.ssh
+    chmod 700 /home/compiler/.ssh
+    ip -4 addr
+    ip route
+    test -z "$(ip route show default)"
+    visudo -c
+    mkdir -p /run/sshd
+    sshd -t
+    systemctl enable ssh
+    cp /etc/ssh/ssh_host_ed25519_key.pub /mnt/host.pub
+    printf '%s\n' '{"main.tex":"\\documentclass{article}\\begin{document}Texmates\\end{document}"}' | runuser -u compiler -- sudo -n /usr/local/sbin/texmates-job > /tmp/check.json
+    python3 -c 'import json; r=json.load(open("/tmp/check.json")); print(r["success"], r["log"][-400:]); assert r["success"]'
+    echo 'network: {config: disabled}' > /etc/cloud/cloud.cfg.d/99-texmates.cfg
+    touch /etc/cloud/cloud-init.disabled
+    echo READY

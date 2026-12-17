@@ -3,6 +3,12 @@ import assert from 'node:assert/strict'
 import { latexErrors } from '../src/lib/latexErrors.ts'
 
 const files = ['main.tex', 'otro.tex']
+test('pdfLaTeX remoto: omitir el resumen fatal al saltar al archivo incluido', () => {
+  const log = './otro.tex:2: Undefined control sequence.\n./otro.tex:2:  ==> Fatal error occurred, no output PDF file produced!'
+  assert.deepEqual(latexErrors(log, files), [
+    { message: 'Undefined control sequence.', path: 'otro.tex', line: 2 },
+  ])
+})
 test('un comando inexistente en un archivo incluido, sin duplicar pasadas', () => {
   const pass = String.raw`(./main.tex
 (/texlive/texmf-dist/tex/latex/latexconfig/epstopdf-sys.cfg) (./otro.tex

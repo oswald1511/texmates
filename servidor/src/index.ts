@@ -34,7 +34,8 @@ if (!process.env.TEXMATES_DATA_DIR) console.log('Almacenamiento en:', dataDir)
 
 const testHost = '127.0.0.1'
 const storageLimit = 50 * 1024 * 1024
-const connectionLimit = 16
+// Cada editor abre dos canales: documento y presencia.
+const connectionLimit = useProjectLinks ? 24 : 16
 const publicOrigin = isTest ? process.env.TEXMATES_TEST_ORIGIN : undefined
 if (publicOrigin) {
   const url = new URL(publicOrigin)

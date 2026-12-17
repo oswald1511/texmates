@@ -1,0 +1,14 @@
+#!/bin/sh
+# Comando fijo de SSH. No acepta rutas, opciones ni comandos del cliente.
+set -eu
+exec /usr/bin/systemd-run --quiet --pipe --wait --collect --service-type=exec \
+  -p DynamicUser=yes -p PrivateNetwork=yes -p PrivateDevices=yes \
+  -p NoNewPrivileges=yes -p ProtectSystem=strict -p ProtectHome=yes \
+  -p ProtectKernelTunables=yes -p ProtectControlGroups=yes -p ProtectKernelModules=yes \
+  -p ProtectProc=invisible -p RestrictNamespaces=yes -p RestrictSUIDSGID=yes \
+  -p 'CapabilityBoundingSet=' -p 'SystemCallFilter=@system-service' \
+  -p 'TemporaryFileSystem=/tmp:size=128M,nosuid,nodev,noexec,mode=1777 /run:ro /var/tmp:ro /dev/shm:ro' \
+  -p 'InaccessiblePaths=-/etc/ssh -/var/log -/var/cache/apt -/var/lib/cloud -/var/spool' \
+  -p MemoryMax=768M -p MemorySwapMax=0 -p CPUQuota=100% -p TasksMax=12 \
+  -p LimitFSIZE=33554432 -p RuntimeMaxSec=30 -p TimeoutStopSec=1 \
+  /usr/bin/python3 -I /opt/texmates/compile.py

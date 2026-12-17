@@ -5,6 +5,7 @@ import { dirname } from 'node:path'
 import type { Repo } from '@automerge/automerge-repo'
 import { imageIds, projectImage } from './projectImages.js'
 import { openHistory } from './history.js'
+import { createCompiler } from './remoteLatex.js'
 import type { WebSocket } from 'ws'
 
 export type ProjectGrant = { id: string; role: 'edit' | 'view' }
@@ -66,6 +67,8 @@ export async function createProjectLinks(repo: Repo, origin: string, file: strin
   const allowLogin = rateLimit(120)
   const allowUpload = rateLimit(60)
   const allowVersion = rateLimit(60)
+  const allowCompile = rateLimit(120)
+  const compiler = process.env.TEXMATES_COMPILER_KEY ? createCompiler(process.env.TEXMATES_COMPILER_KEY) : null
   const histories = new Map<string, ReturnType<typeof openHistory>>()
   const directory = (id: string) => `${file}.imagenes/${hash(id).toString('hex')}`
   const versions = (id: string) => `${file}.${hash(id).toString('hex')}.versiones`
@@ -157,6 +160,22 @@ export async function createProjectLinks(repo: Repo, origin: string, file: strin
   }
 
   async function handleRequest(req: IncomingMessage, res: ServerResponse) {
+    const compile = /^\/proyectos\/([1-9A-HJ-NP-Za-km-z]{1,64})\/compilar$/.exec(req.url ?? '')
+    if (compile && compiler) {
+      const id = compile[1]
+      res.setHeader('Cache-Control', 'no-store')
+      const authorized = () => req.method === 'POST' && req.headers.origin === origin && !!hasGrant(req, id)
+      const digest = req.headers['x-texmates-version']
+      if (!authorized()) res.writeHead(403).end()
+      else if (typeof digest !== 'string' || !/^[0-9a-f]{64}$/.test(digest) ||
+        req.headers['transfer-encoding'] || Number(req.headers['content-length'] ?? 0) !== 0) res.writeHead(400).end()
+      else if (!allowCompile()) res.writeHead(429).end()
+      else {
+        const state = await history(id)
+        await compiler(id, digest, directory(id), state.current, authorized, res)
+      }
+      return true
+    }
     const route = projectPath(req.url ?? '')
     if (route?.action === 'proyecto') {
       const { id } = route
@@ -267,6 +286,7 @@ export async function createProjectLinks(repo: Repo, origin: string, file: strin
     ])
     sendJson(res, 200, {
       role: access.role,
+      remoteCompiler: !!compiler,
       name: keys.get(route.id)?.name,
       view: access.role === 'edit' ? link(route.id, keys.get(route.id)!.view) : undefined,
     })

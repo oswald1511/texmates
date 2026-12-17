@@ -1,0 +1,65 @@
+# Compilación privada de Texmates
+
+El servidor de proyectos con enlaces anuncia la compilación remota al entrar
+si se inició con `TEXMATES_COMPILER_KEY`. Sin esa variable se conserva BusyTeX.
+La variable contiene **la ruta** de la clave privada, nunca su contenido.
+La cuenta de Windows que ejecuta Node necesita acceso a `ssh.exe`, a esa clave
+y al archivo con la misma ruta más el sufijo `.hosts`.
+
+## Arranque habitual
+
+1. Verificar que `Texmates-Compiler` esté encendida en Hyper-V.
+2. Antes de iniciar Node en la misma sesión de PowerShell, ejecutar:
+
+   ```powershell
+   $env:TEXMATES_COMPILER_KEY = "$HOME\.ssh\texmates_vm"
+   ```
+
+3. Abrir un proyecto de prueba y pulsar **Compilar PDF**. Debe responder
+   `POST /proyectos/<id>/compilar` y aparecer el PDF sin descargar los datos
+   de BusyTeX. Si la VM falla, revisar SSH y los límites del trabajo. Para
+   volver a la compilación local, iniciar Node sin la variable y recargar.
+
+## Preparación inicial (solo para una VM nueva)
+
+`provision.ps1` presupone Windows Pro con Hyper-V y una VM apagada llamada
+`Texmates-Compiler` en `D:\TexmatesVM`, sin adaptadores ni disco de configuración.
+Requiere Debian 13 con cloud-init habilitado, OpenSSH, sudo, systemd, Python 3,
+pdfLaTeX, BibTeX, los paquetes de idiomas y fuentes del proyecto y el usuario
+`compiler` sin privilegios. Reservar la subred interna `192.168.247.0/30`.
+
+Usar una clave Ed25519 exclusiva con comentario `texmates`. Desde PowerShell
+como administrador ejecutar en esta carpeta:
+
+```powershell
+.\provision.ps1 -PublicKey (Get-Content "$HOME\.ssh\texmates_vm.pub" -Raw).Trim()
+```
+
+El script agrega el conmutador interno, carga la configuración y comprueba
+que Debian no tenga ruta predeterminada y pueda compilar. Tras la prueba
+deshabilita cloud-init, retira el disco de configuración y enciende la VM.
+El script no actualiza una VM ya configurada. Para actualizar el compilador,
+preparar una VM nueva y validar el cambio antes de reemplazar la anterior.
+
+La clave pública del host se extrae del disco de configuración local. Para
+fijarla, verificar su procedencia y guardar, con la cuenta del servidor:
+
+```powershell
+$hostKey = (Get-Content D:\TexmatesVM\host.pub -Raw).Trim()
+"192.168.247.2 $hostKey" | Set-Content "$HOME\.ssh\texmates_vm.hosts" -Encoding ascii
+```
+
+## Límites y permisos
+
+El navegador envía solo la huella de los textos, rutas e identificadores de
+imagen. Se admite la sesión de edición o lectura del proyecto y se comprueba
+el origen. El servidor compila su propia copia sincronizada. Un 409 indica
+que la versión no coincide. Hasta diez proyectos pueden estar en curso o en
+cola, dos en ejecución; las peticiones simultáneas de la misma versión del
+mismo proyecto comparten el resultado. No se conserva el PDF entre trabajos.
+
+SSH solo permite el comando fijo `run-job`. Cada trabajo recibe un usuario
+temporal, red privada sin salida, 128 MiB de espacio temporal, 768 MiB de
+memoria y 30 segundos. Los archivos de un proyecto no se montan en Windows.
+El compilador admite PDF de hasta 25 MB. Los paquetes deben estar instalados
+de antemano en la VM.

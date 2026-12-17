@@ -6,7 +6,7 @@ export function latexErrors(log: string, paths: string[]) {
   const issues: LatexIssue[] = []
   let pending: LatexIssue | undefined
   for (const row of log.split(/\r?\n/)) {
-    if (/^! +==> Fatal error/.test(row)) {
+    if (/^(?:!|.+?:\d+:)\s+==> Fatal error/.test(row)) {
       pending = undefined
       stack.length = 0
       continue
