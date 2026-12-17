@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process'
+import type { LatexEngine } from './latexEngine.js'
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import type { ServerResponse } from 'node:http'
@@ -8,9 +8,9 @@ import type { Project } from './history.js'
 import { imageIds } from './projectImages.js'
 
 // Solo se envía la versión que coincide con el editor al pulsar Compilar.
-// El cliente no elige rutas en disco ni provee archivos al proceso SSH.
+// El cliente no elige rutas en disco ni provee archivos al motor.
 function snapshot(doc: Project) {
-  const files: Record<string, string> = Object.create(null)
+  const files: Record<string, string | Uint8Array> = Object.create(null)
   const images = imageIds(doc)
   const manifest: string[][] = []
   function add(path: string, kind: string, value: string) {
@@ -35,30 +35,7 @@ function snapshot(doc: Project) {
   return { files, manifest, hash: createHash('sha256').update(data).digest('hex') }
 }
 
-function run(key: string, files: Record<string, string>) {
-  return new Promise<string>((resolve, reject) => {
-    const child = execFile('ssh.exe', [
-      '-F', 'none', '-T', '-o', 'BatchMode=yes', '-o', 'IdentitiesOnly=yes',
-      '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=5',
-      '-o', `UserKnownHostsFile="${key.replaceAll('\\', '/')}.hosts"`,
-      '-i', key, 'compiler@192.168.247.2',
-    ], { windowsHide: true, timeout: 36_000, maxBuffer: 40_000_000 }, (error, stdout) => {
-      if (error) return reject(error)
-      try {
-        const result = JSON.parse(stdout)
-        if (typeof result.success !== 'boolean' || typeof result.log !== 'string' ||
-          (result.success && (typeof result.pdf !== 'string' || !result.pdf.startsWith('JVBERi0')))) {
-          throw new Error('Respuesta inválida')
-        }
-        resolve(stdout)
-      } catch (err) { reject(err) }
-    })
-    child.stdin!.on('error', () => child.kill())
-    child.stdin!.end(JSON.stringify(files))
-  })
-}
-
-export function createCompiler(key: string) {
+export function createCompiler(engine: LatexEngine) {
   const projects = new Map<string, { hash: string; result: Promise<string | number> }>()
   const waiting: Array<() => void> = []
   let active = 0
@@ -84,9 +61,9 @@ export function createCompiler(key: string) {
         const bytes = await readFile(join(directory, image))
         size += bytes.length
         if (size > 25_000_000) return 413
-        version.files[path] = bytes.toString('base64')
+        version.files[path] = bytes
       }
-      return await run(key, version.files)
+      return JSON.stringify(await engine(version.files))
     } catch {
       return 503
     } finally {

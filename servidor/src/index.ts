@@ -11,6 +11,7 @@ import { createTestFrontend } from './testFrontend.js'
 import { TestStorage } from './testStorage.js'
 import { createProjectLinks, projectPath } from './projectLinks.js'
 import { ProjectWebSocket } from './projectWebSocket.js'
+import { createSshEngine } from './sshLatex.js'
 
 // Obtener el directorio del archivo actual
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -81,9 +82,10 @@ const testOrigin = publicOrigin ? new URL(publicOrigin).origin : `http://${testH
 const testAccess = isTest && !useProjectLinks
   ? createTestAccess(testOrigin, join(dataDir, '..', `invitacion-${testName}.txt`), storageStatus)
   : null
+const compilerKey = process.env.TEXMATES_COMPILER_KEY
 const projectLinks = useProjectLinks
   ? await createProjectLinks(repo, testOrigin, join(dataDir, '..', `${testName}-proyectos.json`), storageStatus,
-    id => storageAdapter.removeRange([id]))
+    id => storageAdapter.removeRange([id]), compilerKey ? createSshEngine(compilerKey) : undefined)
   : null
 const hasAssets = projectLinks?.hasAssets ?? testAccess?.hasSession
 const testFrontend = hasAssets

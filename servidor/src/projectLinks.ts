@@ -6,6 +6,7 @@ import type { Repo } from '@automerge/automerge-repo'
 import { imageIds, projectImage } from './projectImages.js'
 import { openHistory } from './history.js'
 import { createCompiler } from './remoteLatex.js'
+import type { LatexEngine } from './latexEngine.js'
 import type { WebSocket } from 'ws'
 
 export type ProjectGrant = { id: string; role: 'edit' | 'view' }
@@ -51,7 +52,7 @@ async function readName(req: IncomingMessage) {
 }
 
 export async function createProjectLinks(repo: Repo, origin: string, file: string, storageStatus: () => number,
-  clearDocument: (id: string) => Promise<void>) {
+  clearDocument: (id: string) => Promise<void>, engine?: LatexEngine) {
   const keys = new Map<string, ProjectKeys>(Object.entries(await readFile(file, 'utf8')
     .then(text => JSON.parse(text) as Record<string, ProjectKeys>)
     .catch((error: NodeJS.ErrnoException) => {
@@ -68,7 +69,7 @@ export async function createProjectLinks(repo: Repo, origin: string, file: strin
   const allowUpload = rateLimit(60)
   const allowVersion = rateLimit(60)
   const allowCompile = rateLimit(120)
-  const compiler = process.env.TEXMATES_COMPILER_KEY ? createCompiler(process.env.TEXMATES_COMPILER_KEY) : null
+  const compiler = engine ? createCompiler(engine) : null
   const histories = new Map<string, ReturnType<typeof openHistory>>()
   const directory = (id: string) => `${file}.imagenes/${hash(id).toString('hex')}`
   const versions = (id: string) => `${file}.${hash(id).toString('hex')}.versiones`
