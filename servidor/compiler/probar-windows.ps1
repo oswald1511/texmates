@@ -5,7 +5,8 @@ param(
     [ValidateRange(1, 10)][int]$Repeticiones = 3,
     [switch]$ProbarFiguraPdf,
     [switch]$ProbarPaquetes,
-    [switch]$ProbarRecuperacionLocal
+    [switch]$ProbarRecuperacionLocal,
+    [switch]$ProbarAislamiento
 )
 $ErrorActionPreference = 'Stop'
 if (!$IsWindows -or ![Environment]::Is64BitProcess) { throw 'Requiere PowerShell 7 en Windows x64.' }
@@ -20,8 +21,8 @@ $root = Join-Path $env:TEMP ('texmates-' + [guid]::NewGuid().ToString('N'))
 $subst = "$env:SystemRoot\System32\subst.exe"
 $acl = "$env:SystemRoot\System32\icacls.exe"
 $drive = $null
-function Grant($path, $rights) {
-    & $acl $path /grant "*$($worker.Sid):$rights" | Out-Null
+function Grant($path, $rights, $identity = $worker) {
+    & $acl $path /grant "*$($identity.Sid):$rights" | Out-Null
     if ($LASTEXITCODE) { throw 'Falló la asignación de permisos.' }
 }
 function Compile($folder, $passes, $pages) {
@@ -87,6 +88,9 @@ try {
         $image = [System.Drawing.Image]::FromFile("$job\base.png")
         try { $image.Save("$job\base.jpg", [System.Drawing.Imaging.ImageFormat]::Jpeg) }
         finally { $image.Dispose() }
+        if ($ProbarAislamiento) {
+            & "$PSScriptRoot\..\test\aislamiento-windows.ps1" -Root $root -Drive $drive -Bin "$source\bin\windows"
+        }
         $formats = @('png','jpg')
         if ($ProbarFiguraPdf) { $formats += 'pdf' }
         foreach ($ext in $formats) {

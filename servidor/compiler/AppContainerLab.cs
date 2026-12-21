@@ -39,6 +39,22 @@ public class Native : IDisposable {
   [DllImport("kernel32")]static extern bool TerminateProcess(IntPtr h,uint code);
   [DllImport("advapi32",SetLastError=true)]static extern bool OpenProcessToken(IntPtr h,int access,out IntPtr token);
   [DllImport("advapi32",SetLastError=true)]static extern bool GetTokenInformation(IntPtr token,int type,out int flag,int size,out int len);
+  [DllImport("advapi32",SetLastError=true)]static extern bool GetTokenInformation(IntPtr token,int type,IntPtr buffer,int size,out int len);
+  void VerifyToken(IntPtr token){
+    // TokenCapabilities (30) y TokenAppContainerSid (31).
+    foreach(int type in new[]{30,31}){
+      GetTokenInformation(token,type,IntPtr.Zero,0,out int size);
+      if(size<(type==30 ? sizeof(int) : IntPtr.Size) || size>65536)throw new Exception("Token inválido");
+      var buffer=Marshal.AllocHGlobal(size);
+      try{
+        Check(GetTokenInformation(token,type,buffer,size,out int length));
+        if(type==30 && Marshal.ReadInt32(buffer)!=0)
+          throw new Exception("Capacidades inesperadas");
+        if(type==31 && new SecurityIdentifier(Marshal.ReadIntPtr(buffer)).Value!=Sid)
+          throw new Exception("El perfil no corresponde al proyecto");
+      }finally{Marshal.FreeHGlobal(buffer);}
+    }
+  }
   static void Check(bool value,[System.Runtime.CompilerServices.CallerLineNumber]int line=0){if(!value)throw new Exception(line+": "+new Win32Exception(Marshal.GetLastWin32Error()).Message);}
   string name="Texmates.Lab."+Guid.NewGuid().ToString("N");
   IntPtr sid;
@@ -47,9 +63,13 @@ public class Native : IDisposable {
   public void Dispose(){if(sid!=IntPtr.Zero){FreeSid(sid);sid=IntPtr.Zero;Marshal.ThrowExceptionForHR(DeleteAppContainerProfile(name));}}
   public long peak=0;
   public Task<double> Test(string root,string wd,int passes){
-    return Task.Run(()=>{var watch=Stopwatch.StartNew();for(int i=0;i<passes;i++)Run(root,wd);return watch.Elapsed.TotalMilliseconds;});
+    return Test(root,wd,passes,15000);
   }
-  void Run(string root,string wd){
+  public Task<double> Test(string root,string wd,int passes,uint timeout){
+    if(timeout==0 || timeout>15000)throw new ArgumentOutOfRangeException(nameof(timeout));
+    return Task.Run(()=>{var watch=Stopwatch.StartNew();for(int i=0;i<passes;i++)Run(root,wd,timeout);return watch.Elapsed.TotalMilliseconds;});
+  }
+  void Run(string root,string wd,uint timeout){
     string exe=root+@"\tex\bin\windows\pdflatex.exe";
     using var output=new FileStream(wd+@"\stdout.txt",FileMode.Create,FileAccess.Write,FileShare.Read|FileShare.Inheritable);
     using var input=new FileStream(wd+@"\main.tex",FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Inheritable);
@@ -80,8 +100,18 @@ public class Native : IDisposable {
       int flag,len;
       Check(GetTokenInformation(token,29,out flag,4,out len));
       if(flag!=1)throw new Exception("No AppContainer");
+      VerifyToken(token);
+      Check(QueryInformationJobObject(job,9,out Limits actual,Marshal.SizeOf<Limits>(),IntPtr.Zero));
+      if((actual.flags & limits.flags)!=limits.flags || actual.active!=1 || actual.jobMem!=limits.jobMem)
+        throw new Exception("Límites de recursos incorrectos");
       Check(ResumeThread(pi.thread)!=uint.MaxValue);
-      if(WaitForSingleObject(pi.process,15000)!=0)throw new Exception("Timeout");
+      uint status=WaitForSingleObject(pi.process,timeout);
+      if(status==258){
+        Check(TerminateProcess(pi.process,1));
+        if(WaitForSingleObject(pi.process,5000)!=0)throw new Exception("No se confirmó el cierre");
+        throw new TimeoutException("Se alcanzó el límite de tiempo");
+      }
+      Check(status==0);
       uint code;Check(GetExitCodeProcess(pi.process,out code));
       Check(QueryInformationJobObject(job,9,out limits,Marshal.SizeOf<Limits>(),IntPtr.Zero));
       peak=Math.Max(peak,(long)limits.peakJob.ToUInt64());

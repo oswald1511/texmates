@@ -76,7 +76,7 @@ En PowerShell 7 x64, con una instalación portátil de confianza preparada con
 La prueba copia TeX Live al directorio temporal, asigna una letra libre con
 `subst` para evitar abrir permisos sobre los perfiles de Windows y crea un
 AppContainer sin capacidades. Al salir retira la unidad, el perfil y la copia.
-Usa un solo perfil para los ejemplos sintéticos. No usar con proyectos reales.
+Usa un perfil para los ejemplos básicos. No usar con proyectos reales.
 El límite es de 512 MiB, un proceso y 15 segundos por pasada.
 
 Valida el ejemplo universitario y los informes con PNG y JPEG. La opción
@@ -106,3 +106,27 @@ interrumpen la prueba. La segunda compilación usa los paquetes locales.
 Con los cinco adicionales ya instalados, agregar `-ProbarRecuperacionLocal`
 para quitar `enumitem.sty` solo de la copia temporal y comprobar que se
 recupera desde la instalación del host sin descargarlo otra vez.
+
+### Aislamiento y rendimiento
+
+```powershell
+.\servidor\compiler\probar-windows.ps1 -TexLive D:\texlive -ProbarAislamiento -Repeticiones 1
+```
+
+El ensayo adicional crea diez perfiles distintos. Antes de iniciar cada
+proceso, comprueba la identidad del AppContainer, que no tenga capacidades
+asignadas y que Windows haya aplicado los límites de un proceso y 512 MiB.
+Comprueba un corte a 1 ms, la recuperación, la lectura de un archivo propio
+y el bloqueo de dos archivos sintéticos externos.
+
+La preparación incluye perfiles, permisos y archivos de ejemplo. Excluye
+la copia inicial de TeX Live. El tiempo del lote incluye dos pasadas por
+informe en cinco tandas de dos. El promedio individual excluye la espera
+en cola. Luego se validan las once páginas, el identificador y las diez
+referencias de cada informe. El pico de memoria comprometida corresponde
+al mayor valor observado en un Job Object individual.
+
+Estas pruebas no comprueban tráfico real de red, agotamiento de memoria,
+cuotas de disco ni aislamiento de escrituras externas. No habilitan el
+motor para documentos enviados por terceros. La preparación de permisos
+debe medirse y optimizarse antes de integrarlo al servidor.
