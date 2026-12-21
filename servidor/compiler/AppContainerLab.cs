@@ -70,7 +70,7 @@ public class Native : IDisposable {
     if(timeout==0 || timeout>15000)throw new ArgumentOutOfRangeException(nameof(timeout));
     return Task.Run(()=>{var watch=Stopwatch.StartNew();for(int i=0;i<passes;i++)Run(root,wd,timeout);return watch.Elapsed.TotalMilliseconds;});
   }
-  public enum Probe { Network, Write, Memory, LimitedMemory, Disk }
+  public enum Probe { Network, Write, Memory, LimitedMemory, Disk, Volume }
   public void CheckResources(string root,string wd,Probe probe){
     if(!Enum.IsDefined(typeof(Probe),probe))throw new ArgumentException();
     Run(root,wd,15000,probe);

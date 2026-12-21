@@ -1,10 +1,6 @@
 # Ejecutar mediante probar-windows.ps1 -ProbarRecursos.
 param([string]$Drive, [Texmates.Lab.Native]$Worker)
 $ErrorActionPreference = 'Stop'
-$exe = "$Drive\tex\bin\windows\ResourceProbe.exe"
-if (Test-Path -LiteralPath $exe) { throw 'Ya existe el ejecutable de prueba.' }
-& "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /platform:x64 "/out:$exe" "$PSScriptRoot\ResourceProbe.cs"
-if ($LASTEXITCODE) { throw 'No se pudo preparar la prueba de recursos.' }
 $wd = "$Drive\prueba0"
 if (!(Test-NetConnection 1.1.1.1 -Port 443 -InformationLevel Quiet)) {
     throw 'No hay conexión de control desde Windows.'

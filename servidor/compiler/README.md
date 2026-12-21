@@ -159,3 +159,32 @@ terminar antes del siguiente control.
 
 El ensayo usa datos sintéticos y no habilita el motor para documentos
 de terceros. Los perfiles y la copia del motor se recrean en cada ensayo.
+
+### Discos de trabajo con capacidad fija y crecimiento dinámico
+
+Desde PowerShell 7 **sin elevar**, con las herramientas de Hyper-V y
+Storage de Windows instaladas y al menos dos letras de unidad libres:
+
+```powershell
+.\servidor\compiler\probar-windows.ps1 -TexLive D:\texlive -ProbarDiscos -Repeticiones 1
+```
+
+El ensayo pide autorización de administrador dos veces. `discos-admin.ps1`
+crea y monta dos VHDX dinámicos de 128 MiB en un directorio nuevo de
+`Program Files`. Antes de inicializar cada disco comprueba la ruta, el
+número, el tipo virtual, el tamaño y el estado RAW. Al finalizar vuelve a
+pedir autorización para desmontarlos, medir y borrar los archivos del ensayo.
+Si se cancela la segunda autorización, los discos pueden quedar montados.
+No se inicia una máquina virtual. El compilador y la prueba de escritura se
+ejecutan sin elevación, cada uno bajo el perfil asignado al trabajo.
+
+Se exige `ERROR_DISK_FULL` en ambos volúmenes, rechazo de escritura en
+la raíz y en el trabajo vecino, y compilación en paralelo de dos informes
+de 11 páginas tras liberar espacio. El último llenado permite medir el
+tamaño de cada VHDX una vez desmontado. Los 128 MiB son capacidad virtual:
+NTFS ocupa parte del volumen y el archivo de respaldo tiene metadatos propios.
+
+La capacidad limita las escrituras en esos volúmenes. No cubre otras
+ubicaciones escribibles del perfil. El lote habitual de diez proyectos
+sigue usando carpetas temporales y el supervisor. Este ensayo no sustituye
+al compilador de producción ni instala un servicio con privilegios.

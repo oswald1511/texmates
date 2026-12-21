@@ -7,10 +7,11 @@ param(
     [switch]$ProbarPaquetes,
     [switch]$ProbarRecuperacionLocal,
     [switch]$ProbarAislamiento,
-    [switch]$ProbarRecursos
+    [switch]$ProbarRecursos,
+    [switch]$ProbarDiscos
 )
 $ErrorActionPreference = 'Stop'
-if ($ProbarRecursos) { $ProbarAislamiento = $true }
+if ($ProbarRecursos -or $ProbarDiscos) { $ProbarAislamiento = $true }
 if (!$IsWindows -or ![Environment]::Is64BitProcess) { throw 'Requiere PowerShell 7 en Windows x64.' }
 $source = (Resolve-Path -LiteralPath $TexLive).ProviderPath
 if ($ProbarRecuperacionLocal -and !$ProbarPaquetes) { throw 'Se requiere -ProbarPaquetes.' }
@@ -130,6 +131,15 @@ try {
         try { $image.Save("$job\base.jpg", [System.Drawing.Imaging.ImageFormat]::Jpeg) }
         finally { $image.Dispose() }
         if ($ProbarAislamiento) {
+            if ($ProbarDiscos -or $ProbarRecursos) {
+                $exe = "$drive\tex\bin\windows\ResourceProbe.exe"
+                if (Test-Path -LiteralPath $exe) { throw 'Ya existe el ejecutable de prueba.' }
+                & "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /platform:x64 "/out:$exe" "$PSScriptRoot\..\test\ResourceProbe.cs"
+                if ($LASTEXITCODE) { throw 'No se pudo preparar la prueba de recursos.' }
+            }
+            if ($ProbarDiscos) {
+                & "$PSScriptRoot\..\test\discos-windows.ps1" -Drive $drive -Profiles $profiles[0,1] -Bin "$source\bin\windows"
+            }
             & "$PSScriptRoot\..\test\aislamiento-windows.ps1" -Root $root -Drive $drive -Bin "$source\bin\windows" -Profiles $profiles -CommonMs $setup.ElapsedMilliseconds -Resources:$ProbarRecursos
         }
         $formats = @('png','jpg')
