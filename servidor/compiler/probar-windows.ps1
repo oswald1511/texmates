@@ -21,9 +21,26 @@ $root = Join-Path $env:TEMP ('texmates-' + [guid]::NewGuid().ToString('N'))
 $subst = "$env:SystemRoot\System32\subst.exe"
 $acl = "$env:SystemRoot\System32\icacls.exe"
 $drive = $null
+$profiles = @()
 function Grant($path, $rights, $identity = $worker) {
     & $acl $path /grant "*$($identity.Sid):$rights" | Out-Null
     if ($LASTEXITCODE) { throw 'Falló la asignación de permisos.' }
+}
+function Assert-EngineAccess($path) {
+    $rules = (Get-Acl -LiteralPath $path).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
+    $read = [Security.AccessControl.FileSystemRights]::ReadAndExecute
+    $allowed = $read -bor [Security.AccessControl.FileSystemRights]::Synchronize
+    foreach ($identity in $identities) {
+        $rights = 0
+        foreach ($rule in $rules) {
+            if ($rule.IdentityReference.Value -eq $identity.Sid -and $rule.AccessControlType -eq 'Allow') {
+                $rights = $rights -bor $rule.FileSystemRights
+            }
+        }
+        if (($rights -band $read) -ne $read -or ($rights -band (-bnot [int]$allowed))) {
+            throw "Permisos inesperados sobre $path"
+        }
+    }
 }
 function Compile($folder, $passes, $pages) {
     $elapsed = Invoke-CompilationWithPackages -Compile {
@@ -48,10 +65,8 @@ try {
     if (Get-ChildItem -LiteralPath $source -Recurse -Force -Attributes ReparsePoint) {
         throw 'Usá una instalación portátil sin enlaces.'
     }
-    Copy-Item -LiteralPath $source -Destination "$root\tex" -Recurse
-    if ($ProbarRecuperacionLocal) {
-        # Simular una copia desactualizada sin tocar la instalación del host.
-        Remove-Item -LiteralPath "$root\tex\texmf-dist\tex\latex\enumitem\enumitem.sty"
+    if ($root.StartsWith($source.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'El directorio temporal debe estar fuera de TeX Live.'
     }
     # Kpathsea consulta los directorios superiores. Evitar dar permisos sobre C:\Users.
     foreach ($letter in 90..68) {
@@ -63,8 +78,31 @@ try {
     if (!$drive) { throw 'No hay letra de unidad disponible.' }
     $worker = [Texmates.Lab.Native]::new()
     try {
-        Grant $root RX
-        Grant "$drive\tex" '(OI)(CI)RX'
+        $setup = [Diagnostics.Stopwatch]::StartNew()
+        if ($ProbarAislamiento) {
+            foreach ($i in 0..9) { $profiles += [Texmates.Lab.Native]::new() }
+        }
+        # Aplicar las ACL antes de poblar el árbol. La raíz no propaga permisos
+        # a las carpetas de trabajo; solo el motor comparte lectura y ejecución.
+        $identities = @($worker) + $profiles
+        $traverse = $identities | ForEach-Object { "*$($_.Sid):RX" }
+        $readers = $identities | ForEach-Object { "*$($_.Sid):(OI)(CI)RX" }
+        & $acl $root /grant @traverse | Out-Null
+        if ($LASTEXITCODE) { throw 'Falló el acceso a la raíz.' }
+        New-Item -ItemType Directory "$root\tex" | Out-Null
+        & $acl "$root\tex" /grant @readers | Out-Null
+        if ($LASTEXITCODE) { throw 'Falló el acceso al motor.' }
+        $setup.Stop()
+        $copy = [Diagnostics.Stopwatch]::StartNew()
+        & "$env:SystemRoot\System32\robocopy.exe" $source "$root\tex" /E /COPY:DAT /MT:8 /XJ /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
+        if ($LASTEXITCODE -ge 8) { throw 'Falló la copia de TeX Live.' }
+        $copy.Stop()
+        Assert-EngineAccess "$root\tex\bin\windows\pdflatex.exe"
+        Write-Host "Perfiles y permisos comunes: $($setup.ElapsedMilliseconds) ms. Copia: $($copy.ElapsedMilliseconds) ms."
+        if ($ProbarRecuperacionLocal) {
+            # Simular una copia desactualizada sin tocar la instalación del host.
+            Remove-Item -LiteralPath "$root\tex\texmf-dist\tex\latex\enumitem\enumitem.sty"
+        }
         $job = "$drive\job"
         New-Item -ItemType Directory $job | Out-Null
         Grant $job '(OI)(CI)M'
@@ -78,6 +116,7 @@ try {
                     Set-Content "$sample\main.tex"
                 '\usepackage{multirow,enumitem,mathtools,listings,pgfplots}' | Set-Content "$sample\extras.tex"
                 Compile $sample 1 1
+                Assert-EngineAccess "$root\tex\texmf-dist\tex\latex\enumitem\enumitem.sty"
             }
         }
         Copy-Item "$PSScriptRoot\universidad.tex" "$job\main.tex"
@@ -89,7 +128,7 @@ try {
         try { $image.Save("$job\base.jpg", [System.Drawing.Imaging.ImageFormat]::Jpeg) }
         finally { $image.Dispose() }
         if ($ProbarAislamiento) {
-            & "$PSScriptRoot\..\test\aislamiento-windows.ps1" -Root $root -Drive $drive -Bin "$source\bin\windows"
+            & "$PSScriptRoot\..\test\aislamiento-windows.ps1" -Root $root -Drive $drive -Bin "$source\bin\windows" -Profiles $profiles -CommonMs $setup.ElapsedMilliseconds
         }
         $formats = @('png','jpg')
         if ($ProbarFiguraPdf) { $formats += 'pdf' }
@@ -120,6 +159,10 @@ try {
         $worker.Dispose()
     }
 } finally {
-    if ($drive) { & $subst $drive /d }
-    Remove-Item -LiteralPath $root -Force -Recurse
+    try {
+        foreach ($item in $profiles) { $item.Dispose() }
+    } finally {
+        if ($drive) { & $subst $drive /d }
+        Remove-Item -LiteralPath $root -Force -Recurse
+    }
 }

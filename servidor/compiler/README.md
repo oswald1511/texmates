@@ -119,8 +119,12 @@ asignadas y que Windows haya aplicado los límites de un proceso y 512 MiB.
 Comprueba un corte a 1 ms, la recuperación, la lectura de un archivo propio
 y el bloqueo de dos archivos sintéticos externos.
 
-La preparación incluye perfiles, permisos y archivos de ejemplo. Excluye
-la copia inicial de TeX Live. El tiempo del lote incluye dos pasadas por
+La preparación incluye perfiles, permisos y archivos de ejemplo. El laboratorio
+asigna permisos de lectura y ejecución sobre la carpeta vacía del motor antes
+de copiar TeX Live en paralelo. Los archivos heredan esos permisos y las
+carpetas de trabajo mantienen permisos independientes. Se comprueban las
+reglas de cada perfil sobre `pdflatex.exe` y, con `-ProbarPaquetes`, también
+sobre `enumitem.sty`. El tiempo de copia se informa por separado. El tiempo del lote incluye dos pasadas por
 informe en cinco tandas de dos. El promedio individual excluye la espera
 en cola. Luego se validan las once páginas, el identificador y las diez
 referencias de cada informe. El pico de memoria comprometida corresponde
@@ -128,5 +132,5 @@ al mayor valor observado en un Job Object individual.
 
 Estas pruebas no comprueban tráfico real de red, agotamiento de memoria,
 cuotas de disco ni aislamiento de escrituras externas. No habilitan el
-motor para documentos enviados por terceros. La preparación de permisos
-debe medirse y optimizarse antes de integrarlo al servidor.
+motor para documentos enviados por terceros. Los perfiles y la copia del
+motor son temporales y se vuelven a crear al iniciar cada ensayo.

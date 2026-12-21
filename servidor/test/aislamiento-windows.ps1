@@ -1,15 +1,12 @@
 # Ejecutar desde probar-windows.ps1 -ProbarAislamiento.
-param([string]$Root, [string]$Drive, [string]$Bin)
+param([string]$Root, [string]$Drive, [string]$Bin, [object[]]$Profiles, [long]$CommonMs)
 $ErrorActionPreference = 'Stop'
-$profiles = @()
-try {
+function Test-Isolation {
     $setup = [Diagnostics.Stopwatch]::StartNew()
     foreach ($i in 0..9) {
-        $profileLab = [Texmates.Lab.Native]::new()
-        $profiles += $profileLab
+        $profileLab = $Profiles[$i]
         $dir = "$Drive\prueba$i"
         New-Item -ItemType Directory $dir | Out-Null
-        Grant $Root RX $profileLab
         Grant $dir '(OI)(CI)M' $profileLab
         & "$env:SystemRoot\System32\icacls.exe" $dir /setintegritylevel '(OI)(CI)L' | Out-Null
         if ($LASTEXITCODE) { throw 'No se pudo preparar el proyecto.' }
@@ -28,10 +25,6 @@ try {
 "@ | Set-Content "$dir\main.tex"
         ('\clearpage Pagina~\pageref{inicio}. $E=mc^2$' * 10) | Set-Content "$dir\parte.tex"
     }
-    # Propagar los permisos una sola vez sobre los miles de archivos de TeX Live.
-    $readers = $profiles | ForEach-Object { "*$($_.Sid):(OI)(CI)RX" }
-    & "$env:SystemRoot\System32\icacls.exe" "$Drive\tex" /grant @readers | Out-Null
-    if ($LASTEXITCODE) { throw 'No se pudo compartir el motor de solo lectura.' }
     $setup.Stop()
     if (@($profiles.Sid | Sort-Object -Unique).Count -ne 10) { throw 'Perfil compartido.' }
     $probe = "$Drive\prueba0\control"
@@ -98,7 +91,6 @@ Control.
     }
     $peak = [math]::Round(($profiles.peak | Measure-Object -Maximum).Maximum / 1MB,1)
     $mean = [math]::Round(($times | Measure-Object -Average).Average)
-    Write-Host "Preparación: $($setup.ElapsedMilliseconds) ms. 10 informes: $($clock.ElapsedMilliseconds) ms. Promedio en ejecución: $mean ms. Pico por proceso: $peak MiB."
-} finally {
-    foreach ($item in $profiles) { $item.Dispose() }
+    Write-Host "Preparación: $($CommonMs + $setup.ElapsedMilliseconds) ms. 10 informes: $($clock.ElapsedMilliseconds) ms. Promedio en ejecución: $mean ms. Pico por proceso: $peak MiB."
 }
+Test-Isolation
