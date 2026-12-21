@@ -63,3 +63,23 @@ temporal, red privada sin salida, 128 MiB de espacio temporal, 768 MiB de
 memoria y 30 segundos. Los archivos de un proyecto no se montan en Windows.
 El compilador admite PDF de hasta 25 MB. Los paquetes deben estar instalados
 de antemano en la VM.
+
+### Laboratorio de Windows (fuera del servidor)
+
+En PowerShell 7 x64, con una instalación portátil de confianza preparada con
+`paquetes.ps1` y las utilidades de PDF de TeX Live:
+
+```powershell
+.\servidor\compiler\probar-windows.ps1 -TexLive D:\texlive -Repeticiones 10
+```
+
+La prueba copia TeX Live al directorio temporal, asigna una letra libre con
+`subst` para evitar abrir permisos sobre los perfiles de Windows y crea un
+AppContainer sin capacidades. Al salir retira la unidad, el perfil y la copia.
+Usa un solo perfil para los ejemplos sintéticos. No usar con proyectos reales.
+El límite es de 512 MiB, un proceso y 15 segundos por pasada.
+
+Valida el ejemplo universitario y los informes con PNG y JPEG. La opción
+`-ProbarFiguraPdf` agrega una prueba de diagnóstico: incluir otro PDF puede
+interrumpir pdfLaTeX con `C0000005` en Windows. El servidor solo admite
+imágenes PNG y JPEG. El laboratorio no modifica el motor de producción.
