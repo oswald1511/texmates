@@ -162,8 +162,8 @@ de terceros. Los perfiles y la copia del motor se recrean en cada ensayo.
 
 ### Discos de trabajo con capacidad fija y crecimiento dinámico
 
-Desde PowerShell 7 **sin elevar**, con las herramientas de Hyper-V y
-Storage de Windows instaladas y al menos dos letras de unidad libres:
+Desde PowerShell 7 **sin elevar**, con DiskPart, Windows PowerShell,
+el módulo Storage de Windows y al menos dos letras de unidad libres:
 
 ```powershell
 .\servidor\compiler\probar-windows.ps1 -TexLive D:\texlive -ProbarDiscos -Repeticiones 1
@@ -171,7 +171,8 @@ Storage de Windows instaladas y al menos dos letras de unidad libres:
 
 El ensayo pide autorización de administrador dos veces. `discos-admin.ps1`
 crea y monta dos VHDX dinámicos de 128 MiB en un directorio nuevo de
-`Program Files`. Antes de inicializar cada disco comprueba la ruta, el
+`Program Files` (ruta ASCII). DiskPart crea y conecta las imágenes; Storage
+las identifica y desmonta. Antes de inicializar cada disco comprueba la ruta, el
 número, el tipo virtual, el tamaño y el estado RAW. Al finalizar vuelve a
 pedir autorización para desmontarlos, medir y borrar los archivos del ensayo.
 Si se cancela la segunda autorización, los discos pueden quedar montados.
@@ -188,3 +189,14 @@ La capacidad limita las escrituras en esos volúmenes. No cubre otras
 ubicaciones escribibles del perfil. El lote habitual de diez proyectos
 sigue usando carpetas temporales y el supervisor. Este ensayo no sustituye
 al compilador de producción ni instala un servicio con privilegios.
+
+El ensayo se verificó en Windows 11 Pro con Hyper-V instalado, sin cargar
+su módulo de PowerShell. Falta repetirlo en Windows Home. Los archivos VHDX
+llenos llegaron a 132 MiB cada uno, incluidos los metadatos.
+
+El [montaje de VHDX](https://learn.microsoft.com/windows/win32/api/virtdisk/nf-virtdisk-attachvirtualdisk)
+requiere privilegios de administración de volúmenes. Para pedir elevación
+solo durante la instalación habría que delegar los montajes posteriores
+a un componente privilegiado de alcance limitado. El servidor, el compilador
+y los documentos deben permanecer fuera de ese componente. No se configuró
+ningún inicio automático en este ensayo.

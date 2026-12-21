@@ -6,6 +6,8 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^S-1-15-2-[0-9-]+$')][string[]]$Profiles
 )
 $ErrorActionPreference = 'Stop'
+Import-Module "$PSHOME\Modules\Storage\Storage.psd1"
+if (Get-Module Hyper-V) { throw 'El ensayo requiere una sesión sin el módulo Hyper-V.' }
 $lab = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) "TexmatesLab-$Id"
 $acl = "$env:SystemRoot\System32\icacls.exe"
 if ($Action -eq 'retirar') {
@@ -15,12 +17,14 @@ if ($Action -eq 'retirar') {
     foreach ($i in 0,1) {
         $path = "$lab\slot$i.vhdx"
         if (!(Test-Path -LiteralPath $path)) { continue }
-        if ((Get-VHD -Path $path).Attached) { Dismount-VHD -Path $path }
-        if ((Get-VHD -Path $path).Attached) { throw 'El disco sigue montado.' }
+        if ((Get-DiskImage -ImagePath $path).Attached) {
+            Dismount-DiskImage -ImagePath $path | Out-Null
+        }
+        if ((Get-DiskImage -ImagePath $path).Attached) { throw 'El disco sigue montado.' }
         $sizes += (Get-Item -LiteralPath $path).Length
         Remove-Item -LiteralPath $path
     }
-    foreach ($file in 'unidades.txt','error.txt') {
+    foreach ($file in 'unidades.txt','error.txt','crear.txt') {
         if (Test-Path -LiteralPath "$lab\$file") { Remove-Item -LiteralPath "$lab\$file" }
     }
     [IO.Directory]::Delete($lab)
@@ -37,13 +41,28 @@ if ($Action -eq 'retirar') {
 }
 New-Item -ItemType Directory -Path $lab | Out-Null
 try {
+    # DiskPart crea y conecta solo las imágenes nuevas. Los permisos NTFS
+    # internos se asignan aparte de los permisos del archivo de respaldo.
+    $commands = foreach ($i in 0,1) {
+        "create vdisk file=`"$lab\slot$i.vhdx`" maximum=128 type=expandable"
+        "select vdisk file=`"$lab\slot$i.vhdx`""
+        'attach vdisk'
+    }
+    Push-Location -LiteralPath $lab
+    try {
+        if ($lab -match '[^\x20-\x7e]') { throw 'Se requiere una ruta ASCII para DiskPart.' }
+        $commands | Set-Content -LiteralPath "$lab\crear.txt" -Encoding Ascii
+        $result = & "$env:SystemRoot\System32\diskpart.exe" /s "$lab\crear.txt"
+        if ($LASTEXITCODE) { throw "DiskPart ($LASTEXITCODE): $($result -join ' ')" }
+    } finally { Pop-Location }
     foreach ($i in 0,1) {
         $path = "$lab\slot$i.vhdx"
-        $vhd = New-VHD -Path $path -Dynamic -SizeBytes 128MB -BlockSizeBytes 1MB
-        $attached = Mount-VHD -Path $vhd.Path -PassThru -NoDriveLetter
+        $initial = (Get-Item -LiteralPath $path).Length
+        if ($initial -ge 128MB) { throw 'La imagen no tiene crecimiento dinámico.' }
+        $attached = Get-DiskImage -ImagePath $path
         $disk = $attached | Get-Disk
-        if (@($disk).Count -ne 1 -or $attached.Path -ne $path -or
-            $attached.DiskNumber -ne $disk.Number -or $disk.Size -ne 128MB -or
+        if (@($disk).Count -ne 1 -or !$attached.Attached -or $attached.ImagePath -ne $path -or
+            $attached.DevicePath -ne "\\.\PhysicalDrive$($disk.Number)" -or $disk.Size -ne 128MB -or
             $disk.PartitionStyle -ne 'RAW' -or $disk.IsBoot -or $disk.IsSystem -or
             $disk.BusType -ne 'File Backed Virtual') { throw 'Disco inesperado.' }
         $partition = $disk | Initialize-Disk -PartitionStyle MBR -PassThru |
@@ -59,8 +78,9 @@ try {
         if ($LASTEXITCODE) { throw 'Falló el permiso de trabajo.' }
         & $acl "$unit\job" /setintegritylevel '(OI)(CI)L' | Out-Null
         if ($LASTEXITCODE) { throw 'Falló el nivel de integridad.' }
-        "$unit,$($vhd.FileSize)" | Add-Content -LiteralPath "$lab\unidades.txt" -Encoding Ascii
+        "$unit,$initial" | Add-Content -LiteralPath "$lab\unidades.txt" -Encoding Ascii
     }
+    if (Get-Module Hyper-V) { throw 'Se cargó el módulo Hyper-V durante la prueba.' }
 } catch {
     $_.Exception.Message | Set-Content -LiteralPath "$lab\error.txt"
     throw
