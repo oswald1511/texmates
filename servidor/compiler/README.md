@@ -83,3 +83,26 @@ Valida el ejemplo universitario y los informes con PNG y JPEG. La opción
 `-ProbarFiguraPdf` agrega una prueba de diagnóstico: incluir otro PDF puede
 interrumpir pdfLaTeX con `C0000005` en Windows. El servidor solo admite
 imágenes PNG y JPEG. El laboratorio no modifica el motor de producción.
+
+### Paquetes adicionales en Windows
+
+`-ProbarPaquetes` habilita la instalación bajo demanda en la **instalación
+portátil indicada**. Usar una copia de confianza con el perfil universitario,
+`tlmgr` actualizado y GPG en el PATH. Ejecutar de a una prueba por instalación.
+
+```powershell
+.\servidor\test\paquetes.test.ps1
+.\servidor\compiler\probar-windows.ps1 -TexLive D:\texlive -ProbarPaquetes
+```
+
+El laboratorio compila dos documentos con un archivo incluido que solicita
+`multirow`, `enumitem`, `mathtools`, `listings` y `pgfplots`. Si pdfLaTeX
+informa que falta uno de esos `.sty`, el host ejecuta `paquetes.ps1` con
+verificación de firma, sincroniza los cambios y vuelve a compilar. El proceso
+aislado nunca ejecuta el instalador. Cada paquete se intenta una sola vez por
+documento. Un nombre desconocido, un error de sintaxis o un cierre inesperado
+interrumpen la prueba. La segunda compilación usa los paquetes locales.
+
+Con los cinco adicionales ya instalados, agregar `-ProbarRecuperacionLocal`
+para quitar `enumitem.sty` solo de la copia temporal y comprobar que se
+recupera desde la instalación del host sin descargarlo otra vez.
