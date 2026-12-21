@@ -1,5 +1,5 @@
 # Ejecutar desde probar-windows.ps1 -ProbarAislamiento.
-param([string]$Root, [string]$Drive, [string]$Bin, [object[]]$Profiles, [long]$CommonMs)
+param([string]$Root, [string]$Drive, [string]$Bin, [object[]]$Profiles, [long]$CommonMs, [switch]$Resources)
 $ErrorActionPreference = 'Stop'
 function Test-Isolation {
     $setup = [Diagnostics.Stopwatch]::StartNew()
@@ -71,6 +71,9 @@ Control.
         }
     }
     Write-Host 'Controles de lectura, corte y recuperación correctos.'
+    if ($Resources) {
+        & "$PSScriptRoot\recursos-windows.ps1" -Drive $Drive -Worker $Profiles[0]
+    }
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $times = foreach ($i in 0,2,4,6,8) {
         $a = $profiles[$i].Test($Drive,"$Drive\prueba$i",2)

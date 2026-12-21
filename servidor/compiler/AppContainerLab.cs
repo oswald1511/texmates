@@ -6,6 +6,7 @@ using System.Security.Principal;
 using System.Text;
 using System.IO;
 using System.Threading.Tasks;
+using Microsoft.Win32.SafeHandles;
 // Laboratorio x64. Solo para los documentos sintéticos de probar-windows.ps1.
 namespace Texmates.Lab {
 public class Native : IDisposable {
@@ -69,8 +70,61 @@ public class Native : IDisposable {
     if(timeout==0 || timeout>15000)throw new ArgumentOutOfRangeException(nameof(timeout));
     return Task.Run(()=>{var watch=Stopwatch.StartNew();for(int i=0;i<passes;i++)Run(root,wd,timeout);return watch.Elapsed.TotalMilliseconds;});
   }
-  void Run(string root,string wd,uint timeout){
-    string exe=root+@"\tex\bin\windows\pdflatex.exe";
+  public enum Probe { Network, Write, Memory, LimitedMemory, Disk }
+  public void CheckResources(string root,string wd,Probe probe){
+    if(!Enum.IsDefined(typeof(Probe),probe))throw new ArgumentException();
+    Run(root,wd,15000,probe);
+  }
+  public class DiskLimitException : IOException {
+    public DiskLimitException():base("Se superó el umbral de almacenamiento temporal"){}
+  }
+  [DllImport("kernel32",CharSet=CharSet.Unicode,SetLastError=true)]
+  static extern SafeFileHandle CreateFileW(string path,uint access,uint share,IntPtr security,
+    uint disposition,uint flags,IntPtr template);
+  [DllImport("kernel32",SetLastError=true)]
+  static extern bool GetFileSizeEx(SafeFileHandle file,out long length);
+  static long CurrentLength(string path){
+    // La enumeración puede informar cero hasta el cierre del escritor.
+    // Solo metadatos, OPEN_EXISTING y FILE_FLAG_OPEN_REPARSE_POINT.
+    using var file=CreateFileW(path,0,7,IntPtr.Zero,3,0x00200000,IntPtr.Zero);
+    if(file.IsInvalid){
+      int error=Marshal.GetLastWin32Error();
+      if(error==2 || error==3)return 0; // temporal eliminado entre consultas
+      throw new Win32Exception(error);
+    }
+    Check(GetFileSizeEx(file,out long length));
+    return length;
+  }
+  // Umbral de intervención, no una cuota física. No seguir enlaces del trabajo.
+  static void CheckSpace(string wd,long remaining){
+    var dirs=new System.Collections.Generic.Stack<DirectoryInfo>();
+    dirs.Push(new DirectoryInfo(wd));
+    int entries=0;
+    while(dirs.Count!=0){
+      foreach(var item in dirs.Pop().EnumerateFileSystemInfos()){
+        if(++entries>4096 || (item.Attributes & FileAttributes.ReparsePoint)!=0)
+          throw new IOException("Árbol temporal inválido");
+        if(item is DirectoryInfo dir)dirs.Push(dir);
+        else if((remaining-=CurrentLength(item.FullName))<0)throw new DiskLimitException();
+      }
+    }
+  }
+  static void WaitForJob(IntPtr process,string wd,uint timeout,long budget){
+    var clock=Stopwatch.StartNew();
+    while(true){
+      long left=timeout-clock.ElapsedMilliseconds;
+      uint status=WaitForSingleObject(process,(uint)Math.Clamp(left,0,50));
+      if(status==0){CheckSpace(wd,budget);return;}
+      Check(status==258);
+      if(clock.ElapsedMilliseconds>=timeout)throw new TimeoutException("Se alcanzó el límite de tiempo");
+      CheckSpace(wd,budget);
+    }
+  }
+  void Run(string root,string wd,uint timeout,Probe? probe=null){
+    string exe=root+@"\tex\bin\windows\"+(probe.HasValue?"ResourceProbe.exe":"pdflatex.exe");
+    string args=probe.HasValue?probe.Value.ToString():"-no-shell-escape -interaction=nonstopmode -halt-on-error main.tex";
+    long budget=probe==Probe.Disk?1024*1024:128L*1024*1024;
+    CheckSpace(wd,budget);
     using var output=new FileStream(wd+@"\stdout.txt",FileMode.Create,FileAccess.Write,FileShare.Read|FileShare.Inheritable);
     using var input=new FileStream(wd+@"\main.tex",FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Inheritable);
     var s=new Startup{cb=Marshal.SizeOf<Startup>(),flags=256,output=output.SafeFileHandle.DangerousGetHandle(),error=output.SafeFileHandle.DangerousGetHandle(),input=input.SafeFileHandle.DangerousGetHandle()};
@@ -86,7 +140,7 @@ public class Native : IDisposable {
     var handles=GCHandle.Alloc(new[]{s.input,s.output},GCHandleType.Pinned);
     bool initialized=false;
     try {
-      var limits=new Limits{flags=0x2000|0x200|8,active=1,jobMem=(UIntPtr)(512*1024*1024)};
+      var limits=new Limits{flags=0x2000|0x200|8,active=1,jobMem=(UIntPtr)((probe==Probe.LimitedMemory?64:512)*1024*1024)};
       Check(SetInformationJobObject(job,9,ref limits,Marshal.SizeOf<Limits>()));
       InitializeProcThreadAttributeList(IntPtr.Zero,2,0,ref size);
       s.list=Marshal.AllocHGlobal(size);
@@ -94,7 +148,7 @@ public class Native : IDisposable {
       initialized=true;
       Check(AddHandles(s.list,0,(IntPtr)0x20002,handles.AddrOfPinnedObject(),(IntPtr)16,IntPtr.Zero,IntPtr.Zero));
       Check(UpdateProcThreadAttribute(s.list,0,(IntPtr)0x20009,ref caps,(IntPtr)Marshal.SizeOf<Caps>(),IntPtr.Zero,IntPtr.Zero));
-      Check(CreateProcessW(exe,new StringBuilder("\""+exe+"\" -no-shell-escape -interaction=nonstopmode -halt-on-error main.tex"),IntPtr.Zero,IntPtr.Zero,true,0x08080404,env,wd,ref s,out pi));
+      Check(CreateProcessW(exe,new StringBuilder("\""+exe+"\" "+args),IntPtr.Zero,IntPtr.Zero,true,0x08080404,env,wd,ref s,out pi));
       Check(AssignProcessToJobObject(job,pi.process));
       Check(OpenProcessToken(pi.process,8,out token));
       int flag,len;
@@ -105,17 +159,16 @@ public class Native : IDisposable {
       if((actual.flags & limits.flags)!=limits.flags || actual.active!=1 || actual.jobMem!=limits.jobMem)
         throw new Exception("Límites de recursos incorrectos");
       Check(ResumeThread(pi.thread)!=uint.MaxValue);
-      uint status=WaitForSingleObject(pi.process,timeout);
-      if(status==258){
-        Check(TerminateProcess(pi.process,1));
+      try{WaitForJob(pi.process,wd,timeout,budget);}
+      catch{
+        TerminateProcess(pi.process,1);
         if(WaitForSingleObject(pi.process,5000)!=0)throw new Exception("No se confirmó el cierre");
-        throw new TimeoutException("Se alcanzó el límite de tiempo");
+        throw;
       }
-      Check(status==0);
       uint code;Check(GetExitCodeProcess(pi.process,out code));
       Check(QueryInformationJobObject(job,9,out limits,Marshal.SizeOf<Limits>(),IntPtr.Zero));
       peak=Math.Max(peak,(long)limits.peakJob.ToUInt64());
-      if(code!=0)throw new Exception("pdflatex "+code.ToString("X")+" "+wd);
+      if(code!=0)throw new Exception((probe.HasValue?"Prueba "+probe:"pdflatex")+" "+code.ToString("X")+" "+wd);
     }finally{
       if(pi.process!=IntPtr.Zero){TerminateProcess(pi.process,1);CloseHandle(pi.process);CloseHandle(pi.thread);}
       if(token!=IntPtr.Zero)CloseHandle(token);

@@ -6,9 +6,11 @@ param(
     [switch]$ProbarFiguraPdf,
     [switch]$ProbarPaquetes,
     [switch]$ProbarRecuperacionLocal,
-    [switch]$ProbarAislamiento
+    [switch]$ProbarAislamiento,
+    [switch]$ProbarRecursos
 )
 $ErrorActionPreference = 'Stop'
+if ($ProbarRecursos) { $ProbarAislamiento = $true }
 if (!$IsWindows -or ![Environment]::Is64BitProcess) { throw 'Requiere PowerShell 7 en Windows x64.' }
 $source = (Resolve-Path -LiteralPath $TexLive).ProviderPath
 if ($ProbarRecuperacionLocal -and !$ProbarPaquetes) { throw 'Se requiere -ProbarPaquetes.' }
@@ -128,7 +130,7 @@ try {
         try { $image.Save("$job\base.jpg", [System.Drawing.Imaging.ImageFormat]::Jpeg) }
         finally { $image.Dispose() }
         if ($ProbarAislamiento) {
-            & "$PSScriptRoot\..\test\aislamiento-windows.ps1" -Root $root -Drive $drive -Bin "$source\bin\windows" -Profiles $profiles -CommonMs $setup.ElapsedMilliseconds
+            & "$PSScriptRoot\..\test\aislamiento-windows.ps1" -Root $root -Drive $drive -Bin "$source\bin\windows" -Profiles $profiles -CommonMs $setup.ElapsedMilliseconds -Resources:$ProbarRecursos
         }
         $formats = @('png','jpg')
         if ($ProbarFiguraPdf) { $formats += 'pdf' }

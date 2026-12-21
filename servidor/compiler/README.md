@@ -130,7 +130,32 @@ en cola. Luego se validan las once páginas, el identificador y las diez
 referencias de cada informe. El pico de memoria comprometida corresponde
 al mayor valor observado en un Job Object individual.
 
-Estas pruebas no comprueban tráfico real de red, agotamiento de memoria,
-cuotas de disco ni aislamiento de escrituras externas. No habilitan el
-motor para documentos enviados por terceros. Los perfiles y la copia del
-motor son temporales y se vuelven a crear al iniciar cada ensayo.
+### Controles de recursos
+
+```powershell
+.\servidor\compiler\probar-windows.ps1 -TexLive D:\texlive -ProbarRecursos -Repeticiones 1
+```
+
+Incluye el ensayo de aislamiento. Compila `test/ResourceProbe.cs` con el
+compilador de .NET Framework x64 de Windows. El ejecutable temporal usa el
+mismo lanzador y perfil que el primer informe. La prueba exige:
+
+- Conexión TCP desde el host a `1.1.1.1:443` y denegación explícita desde
+  AppContainer. Un timeout o un host sin conexión no validan el bloqueo.
+- Escritura local permitida y denegada en la raíz del laboratorio, el árbol
+  del motor y la carpeta de otro perfil.
+- Una solicitud de 96 MiB aceptada con el límite habitual de 512 MiB y
+  rechazada con un límite reducido de 64 MiB.
+- Interrupción de una escritura gradual de hasta 2 MiB con un umbral de
+  prueba de 1 MiB. Los informes siguientes comprueban la recuperación.
+
+En las compilaciones, el supervisor cuenta los tamaños lógicos de los
+archivos del directorio de trabajo, incluidos los de entrada. Revisa el
+árbol antes de iniciar, en intervalos de unos 50 ms y al terminar cada
+pasada. Rechaza puntos de reanálisis y más de 4096 entradas. El umbral
+de 128 MiB **puede superarse entre controles**. No garantiza una cuota
+física ni cubre otros directorios del perfil. Una escritura rápida puede
+terminar antes del siguiente control.
+
+El ensayo usa datos sintéticos y no habilita el motor para documentos
+de terceros. Los perfiles y la copia del motor se recrean en cada ensayo.
