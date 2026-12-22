@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { chromium } from '@playwright/test'
 import { join } from 'node:path'
 
-export async function verify(base, restart, extraPackage = false) {
+export async function verify(base, restart, extraPackage = false, interrupt = false) {
   const browser = await chromium.launch({ channel: 'chrome' })
   let view, downloads = 0, errors = 0, step = 'inicio'
   const click = (p, name) => p.getByRole('button', { name, exact: true }).click()
@@ -123,7 +123,7 @@ ${text}
     await type(other,sample('Ver \\cite{prueba}.\n\\bibliographystyle{plain}\n\\bibliography{referencias}'))
     await compile(other,true,true)
     console.log('BibTeX y citas resueltas')
-    await other.close()
+    if (!interrupt) await other.close()
     step = 'imagen y subarchivo'
     const png = Buffer.from(await a.evaluate(() => {
       const c = document.createElement('canvas')
@@ -184,7 +184,12 @@ ${text}
     console.log('Primera página como PNG, 3508 px y ruta .pdf conservada')
     step = 'reinicio y diez usuarios'
     await Promise.all([a.close(),b.close(),reader.close()])
+    if (interrupt) {
+      await type(other,sample(String.raw`\newcount\n \loop\advance\n by1\ifnum\n<20000000\repeat Fin.`))
+      await click(other,'Compilar PDF')
+    }
     await restart()
+    if (interrupt) await other.close()
     const pages = await Promise.all(Array.from({ length:10 }, (_,i) => open(link,`Editor ${i}`)))
     await Promise.all(pages.map(p => contains(p,'input')))
     const pdfs = await Promise.all(pages.map(p => compile(p)))

@@ -413,22 +413,30 @@ preparación del servicio. Desinstalar antes de repetir la instalación.
 
 El panel abre `http://127.0.0.1:4193` sin Funnel ni elevación. Usa Windows
 PowerShell de 64 bits sin cambiar directivas de ejecución. La cuenta interactiva
-puede consultar, iniciar y detener el servicio. Cada inicio copia el motor
-en `%LOCALAPPDATA%\TexmatesNativeTest\motor-<id>` para expandir paquetes
-sin escribir en la instalación. Esto requiere tiempo y espacio adicionales.
-Al detener se desmontan los discos y se retiran los perfiles y la copia.
+puede consultar, iniciar y detener el servicio. El motor se ejecuta directamente
+desde Program Files. Dos letras temporales apuntan al motor de solo lectura
+y a `%LOCALAPPDATA%\TexmatesNativeTest\extras-<id>` para los bloqueos y
+los paquetes expandidos de la sesión. Los dos discos usan otras dos letras.
+Al detener se desmontan los discos y se retiran los perfiles y los extras.
 Tras una interrupción, el siguiente inicio espera la liberación de los bloqueos
 de compilación, detiene el servicio anterior y vuelve a montar los discos.
-Los trabajos abandonados se limpian al volver a usar cada disco.
+Antes de escuchar en 4193 se limpian los trabajos abandonados de ambos discos.
 Para desinstalar, salir del panel y autorizar el retiro. Los proyectos y
 la caché se conservan en `%LOCALAPPDATA%\TexmatesNativeTest`.
 
 Con la edición instalada y el panel cerrado, `node servidor/test/nativo-instalado.mjs`
 ejecuta el flujo de Chrome con datos de prueba, solicita `cancel`, termina
-abruptamente el proceso Node de prueba entre trabajos y vuelve a abrirlo
+abruptamente el proceso Node tras detectar `main.log` y antes del PDF, y vuelve a abrirlo
 con el descargador desactivado. La prueba usa solo System32 en PATH para el
 servidor instalado. El navegador de prueba se controla desde el repositorio.
 
-Pendiente: Windows Home y una PC limpia, reinicio completo con la instalación
-persistente, interrupciones de la instalación o el cierre durante una compilación,
-y revisión del auxiliar elevado antes de usarlo fuera del laboratorio.
+Para el ensayo de reinicio, ejecutar `.\servidor\test\reinicio-nativo.ps1 preparar`
+con el panel cerrado después de la prueba de Chrome. Reiniciar Windows manualmente
+y ejecutar `.\servidor\test\reinicio-nativo.ps1 verificar` sin abrir el panel
+ni modificar proyectos entre pasos. Se compara el arranque del sistema y las
+huellas de configuración, motor, registro de proyectos e índice. La prueba
+abre proyectos sintéticos nuevos con las descargas de paquetes desactivadas.
+
+Pendiente: Windows Home y una PC limpia, interrupciones de la instalación,
+cierre abrupto del lanzador de TeX y revisión del auxiliar elevado antes
+de usarlo fuera del laboratorio.
