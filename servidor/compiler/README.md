@@ -94,13 +94,19 @@ Usa un perfil para los ejemplos básicos. No usar con proyectos reales.
 El límite es de 512 MiB, un proceso y 15 segundos por pasada.
 
 Valida el ejemplo universitario y los informes con PNG y JPEG. La opción
-`-ProbarFiguraPdf` agrega una prueba de diagnóstico: incluir otro PDF puede
-interrumpir pdfLaTeX con `C0000005` en Windows. El servidor solo admite
-imágenes PNG y JPEG. El laboratorio no modifica el motor de producción.
+`-ProbarFiguraPdf` verifica la conversión de una figura sintética a PNG
+dentro de AppContainer y su inclusión con la ruta `.pdf` original.
 Con pdfTeX 1.40.29 para Windows el error se reprodujo también fuera del
 contenedor con figuras sintéticas. Cambiar la compresión de objetos o
-generar la figura como PDF 1.4 no lo resolvió. No reintentar automáticamente
-un cierre inesperado ni habilitar subidas de PDF a partir de esta prueba.
+generar la figura como PDF 1.4 no resolvió el cierre `C0000005` al incluir
+directamente otro PDF. Por eso el editor de Windows usa `pdftoppm` con
+argumentos fijos al subir la figura: primera página, CropBox, lado mayor
+de 3508 píxeles. Solo persiste el PNG, sin capas, enlaces ni texto vectorial.
+Los límites de 5 MB se aplican tanto a la entrada como a la salida. La ruta
+`main.pdf` queda reservada. LaTeX reconoce el formato por el contenido:
+`\includegraphics[width=6cm]{ensayo.pdf}` sigue funcionando. La conversión
+comparte los dos turnos de disco, los límites de memoria y tiempo y la
+limpieza del motor. Los servidores sin conversor siguen admitiendo PNG y JPEG.
 
 ### Paquetes adicionales en Windows
 
@@ -270,6 +276,11 @@ finalicen las compilaciones y pulsar Enter en la terminal. Aceptar el aviso
 de desinstalación del servicio. No conectar este puerto a un túnel.
 
 Para la prueba automática usar `-EditorLocal Chrome` en lugar de `Manual`.
+`-EditorLocal ChromeTemporal` ejecuta solo el ensayo automático sintético
+en carpetas temporales, sin servicio ni límite físico de VHDX. No habilita
+un modo manual ni sustituye las pruebas de disco. Se verifica el rechazo de
+subidas sin permisos y PDF inválidos, la vista previa PNG y la compilación
+de una figura tras reiniciar el proceso Node.
 Requiere Google Chrome y `@playwright/test` disponible desde el repositorio.
 Comprueba colaboración, reconexión, lectura, compilación paralela, BibTeX,
 PNG, salto al error, reinicio del servidor local y diez sesiones simultáneas.
@@ -311,6 +322,17 @@ de espacio en los volúmenes incluye metadatos NTFS. La prueba no equivale a
 un corte eléctrico, a un ensayo de varias horas ni a una auditoría completa
 de los permisos del sistema. La cuota del VHDX no cubre el perfil de Windows
 mientras el proceso está activo.
+
+### Diagnóstico después de reiniciar Windows
+
+Ejecutar `.\servidor\compiler\diagnostico-windows.ps1` en PowerShell 7
+para identificar la edición, la fecha de arranque, los componentes locales y
+los servicios de ensayo del usuario. No modifica discos. Un resultado positivo
+en Pro no acredita Home. En cada equipo hay que repetir `-ProbarServicio`.
+Si se canceló la desinstalación, cerrar primero el lanzador y usar
+`.\servidor\compiler\diagnostico-windows.ps1 -Retirar <id>` con el identificador
+mostrado. Requiere aprobación de Windows. Solo retira un servicio manual detenido,
+con la ruta y los descriptores esperados y ambos discos desmontados.
 
 ### Paquetes bajo demanda en el editor de Windows
 

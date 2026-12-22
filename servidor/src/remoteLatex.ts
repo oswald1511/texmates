@@ -10,7 +10,7 @@ import { PdfCache } from './pdfCache.js'
 
 // Solo se envía la versión que coincide con el editor al pulsar Compilar.
 // El cliente no elige rutas en disco ni provee archivos al motor.
-function snapshot(doc: Project) {
+function snapshot(doc: Project, pdfFigures: boolean) {
   const files: Record<string, string | Uint8Array> = Object.create(null)
   const images = imageIds(doc)
   const manifest: string[][] = []
@@ -18,7 +18,9 @@ function snapshot(doc: Project) {
     if (typeof path !== 'string' || typeof value !== 'string' || path.length > 240 ||
       path.split('/').some(part => !part || part === '.' || part === '..' || part.trim() !== part) ||
       /[\\:*?"<>|\x00-\x1f]/.test(path) || Object.hasOwn(files, path) ||
-      !(kind === 'image' ? /\.(png|jpe?g)$/i : /\.(tex|bib|sty|cls|txt|bst|def|cfg)$/i).test(path)) {
+      !(kind === 'image' ? /\.(png|jpe?g)$/i.test(path) ||
+        (pdfFigures && /\.pdf$/i.test(path) && !/^main\.pdf$/i.test(path) && value.endsWith('.png'))
+        : /\.(tex|bib|sty|cls|txt|bst|def|cfg)$/i.test(path))) {
       throw new Error('Archivo inválido')
     }
     files[path] = value
@@ -50,7 +52,7 @@ export function createCompiler(engine: LatexEngine) {
       let version
       for (let attempt = 0; attempt < 9; attempt++) {
         if (!authorized()) return 403
-        try { version = snapshot(current()) } catch { return 422 }
+        try { version = snapshot(current(), !!engine.convertFigure) } catch { return 422 }
         if (version.hash === hash) break
         await delay(150)
       }

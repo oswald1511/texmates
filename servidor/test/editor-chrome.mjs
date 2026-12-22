@@ -69,7 +69,7 @@ ${text}
     step = 'compilación nativa y lectura'
     await type(a, sample('Física') + '\n% prueba')
     await contains(reader,'Física')
-    await compile(a)
+    const original = await compile(a)
     await a.locator('canvas').first().waitFor()
     await compile(reader)
     assert.equal(await editor(reader).getAttribute('contenteditable'), 'false')
@@ -150,6 +150,37 @@ ${text}
     await type(a,'Restaurado\n\\includegraphics{grafico.png}')
     await compile(a)
     console.log('Imagen, archivo incluido y salto a línea 2 correctos')
+    step = 'figura PDF convertida en el contenedor'
+    assert.match(await a.locator('input[type=file]').getAttribute('accept'),/\.pdf/)
+    const postFigure = (page, bytes) => page.evaluate(async payload => {
+      const r = await fetch(`/proyectos/${location.pathname.split('/').pop()}/imagenes`,{
+        method:'POST', headers:{ Authorization:`Bearer ${location.hash.slice(1)}`, 'Content-Type':'application/pdf' },
+        body:payload,
+      })
+      return r.status
+    },bytes)
+    assert.equal(await postFigure(reader,'prueba'),403)
+    assert.equal(await postFigure(a,'prueba'),415)
+    assert.equal(await postFigure(a,'%PDF-1.4\nincompleto\n%%EOF'),422)
+    const uploaded = a.waitForResponse(r => r.url().endsWith('/imagenes') && r.request().method() === 'POST')
+    await a.locator('input[type=file]').setInputFiles({
+      name:'ensayo.pdf', mimeType:'application/pdf', buffer:Buffer.from(original,'base64'),
+    })
+    const upload = await uploaded
+    assert.equal(upload.status(),201)
+    assert.match((await upload.json()).id,/\.png$/)
+    await row(a,'ensayo.pdf').click()
+    const image = a.locator('dialog[open] img')
+    await image.evaluate(el => el.decode())
+    assert.equal(await image.evaluate(el => Math.max(el.naturalWidth,el.naturalHeight)),3508)
+    if (process.env.TEXMATES_QA_DIR) await a.screenshot({
+      path: join(process.env.TEXMATES_QA_DIR,'qa-win-figura.png'),
+    })
+    await a.keyboard.press('Escape')
+    await row(a,'otro.tex').click()
+    await type(a,'Figura convertida\n\\includegraphics[width=3cm]{ensayo.pdf}')
+    await compile(a)
+    console.log('Primera página como PNG, 3508 px y ruta .pdf conservada')
     step = 'reinicio y diez usuarios'
     await Promise.all([a.close(),b.close(),reader.close()])
     await restart()

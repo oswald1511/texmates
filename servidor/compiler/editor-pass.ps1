@@ -4,7 +4,8 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^[D-Z]:\\job(\\tm-[a-zA-Z0-9_-]{6})?$')][string]$Folder,
     [Parameter(Mandatory)][ValidatePattern('^S-1-15-2-[0-9-]+$')][string]$Sid,
     [Parameter(Mandatory)][ValidatePattern('^Texmates\.Lab\.[a-f0-9]{32}$')][string]$ProfileName,
-    [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{32}-[01]$')][string]$Marker
+    [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{32}-[01]$')][string]$Marker,
+    [switch]$Figure
 )
 $ErrorActionPreference = 'Stop'
 $unit = $Folder.Substring(0,2)
@@ -30,6 +31,11 @@ try {
         elseif ($entry.FullName -ne $Folder) { throw 'Disco ocupado.' }
     }
     if ($recovery) { 'clean'; return }
+    if ($Figure) {
+        $worker.ConvertFigure($Root,$Folder)
+        'png'
+        return
+    }
     for ($pass = 0; $pass -lt 3; $pass++) {
         $worker.EditorPass($Root,$Folder,$false)
         $log = Get-Content -LiteralPath "$Folder\main.log" -Raw

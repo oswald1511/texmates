@@ -5,5 +5,7 @@ export type LatexResult =
   | { success: true; log: string; pdf: string } // PDF en base64
   | { success: false; log: string }
 
-export type LatexEngine = (files: LatexFiles, progress?: (message: string) => void,
-  environmentChanged?: () => void) => Promise<LatexResult>
+export type LatexEngine = {
+  (files: LatexFiles, progress?: (message: string) => void, environmentChanged?: () => void): Promise<LatexResult>
+  convertFigure?: (pdf: Buffer) => Promise<Buffer>
+}

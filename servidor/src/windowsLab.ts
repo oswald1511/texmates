@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, open, lstat, readFile, readdir, rm, writeFile } from 'n
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
-import type { LatexEngine } from './latexEngine.js'
+import type { LatexEngine, LatexFiles } from './latexEngine.js'
 import { withPackages } from './texCatalog.js'
 
 const run = promisify(execFile)
@@ -60,16 +60,18 @@ export function createWindowsLab(config: string, origin: string,
     throw new Error('Configuración del laboratorio inválida')
   }
   const free = [0, 1]
-  return withPackages(root, pwsh, async files => {
-    if (!validWindowsPaths(Object.keys(files))) return { success: false, log: 'Ruta no admitida en Windows.' }
-    const slot = free.pop()
-    if (slot === undefined) throw new Error('Sin disco disponible')
+  const waiting: Array<(slot: number) => void> = []
+  async function work<T>(files: LatexFiles, figure: boolean,
+    collect: (folder: string, status: string) => Promise<T>): Promise<T> {
+    if (waiting.length >= 4) throw new Error('Sin disco disponible')
+    const slot = free.pop() ?? await new Promise<number>(resolve => waiting.push(resolve))
     let folder
     const unit = units[slot]
     const marker = `${session}-${slot}`
     const parent = `${unit}\\job`
     const launch = (path: string) => run(pwsh, ['-NoProfile', '-NonInteractive', '-File', script,
-      root, path, sids[slot], profiles[slot], marker], { windowsHide: true, timeout: 75_000 })
+      root, path, sids[slot], profiles[slot], marker, ...(figure && path !== parent ? ['-Figure'] : [])],
+    { windowsHide: true, timeout: 75_000 })
     async function checkDisk() {
       if ((await readFile(`${unit}\\texmates.slot`, 'ascii')) !== marker ||
           !(await lstat(parent)).isDirectory()) throw new Error('Disco de trabajo incorrecto')
@@ -95,6 +97,23 @@ export function createWindowsLab(config: string, origin: string,
       const status = stdout.trim()
       const sample = /^metrics (\d+) (\d+)$/m.exec(stderr)
       if (sample && metrics) metrics(Number(sample[1]),Number(sample[2]))
+      return await collect(folder,status)
+    } finally {
+      try {
+        if (folder) {
+          await checkDisk()
+          await rm(folder, { recursive: true, force: true, maxRetries: 3 })
+        }
+      } finally {
+        const next = waiting.shift()
+        if (next) next(slot)
+        else free.push(slot)
+      }
+    }
+  }
+  const compile = withPackages(root, pwsh, async files => {
+    if (!validWindowsPaths(Object.keys(files))) return { success: false, log: 'Ruta no admitida en Windows.' }
+    return work(files,false,async (folder,status) => {
       if (!['ok','latex-error','bib-error'].includes(status)) throw new Error('Respuesta inesperada')
       const log = (await output(join(folder, status === 'bib-error' ? 'main.blg' : 'main.log'), 1_000_000)).toString()
       if (status !== 'ok') return { success: false, log }
@@ -103,12 +122,11 @@ export function createWindowsLab(config: string, origin: string,
         return { success: false, log: 'PDF inválido o demasiado grande.' }
       }
       return { success: true, log, pdf: pdf.toString('base64') }
-    } finally {
-      if (folder) {
-        await checkDisk()
-        await rm(folder, { recursive: true, force: true, maxRetries: 3 })
-      }
-      free.push(slot)
-    }
+    })
   })
+  compile.convertFigure = pdf => work({ 'main.tex':'', 'figure.pdf':pdf },true,async (folder,status) => {
+    if (status !== 'png') throw new Error('No se pudo convertir la figura')
+    return output(join(folder,'figure.png'),5_000_001)
+  })
+  return compile
 }

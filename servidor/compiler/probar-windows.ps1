@@ -10,10 +10,11 @@ param(
     [switch]$ProbarRecursos,
     [switch]$ProbarDiscos,
     [switch]$ProbarServicio,
-    [ValidateSet('Manual','Chrome','Estabilidad')][string]$EditorLocal
+    [ValidateSet('Manual','Chrome','Estabilidad','ChromeTemporal')][string]$EditorLocal
 )
 $ErrorActionPreference = 'Stop'
-if ($EditorLocal) { $ProbarServicio = $true }
+if ($EditorLocal -eq 'ChromeTemporal') { $ProbarAislamiento = $true }
+elseif ($EditorLocal) { $ProbarServicio = $true }
 if ($ProbarServicio) { $ProbarDiscos = $true }
 if ($ProbarRecursos -or $ProbarDiscos) { $ProbarAislamiento = $true }
 if (!$IsWindows -or ![Environment]::Is64BitProcess) { throw 'Requiere PowerShell 7 en Windows x64.' }
@@ -112,6 +113,10 @@ try {
         $copy.Stop()
         Assert-EngineAccess "$root\tex\bin\windows\pdflatex.exe"
         Write-Host "Perfiles y permisos comunes: $($setup.ElapsedMilliseconds) ms. Copia: $($copy.ElapsedMilliseconds) ms."
+        if ($EditorLocal -eq 'ChromeTemporal') {
+            & "$PSScriptRoot\..\test\chrome-temporal.ps1" -Drive $drive -Root $root -Profiles $profiles[0,1]
+            return
+        }
         if ($ProbarRecuperacionLocal) {
             # Simular una copia desactualizada sin tocar la instalación del host.
             Remove-Item -LiteralPath "$root\tex\texmf-dist\tex\latex\enumitem\enumitem.sty"
@@ -166,7 +171,13 @@ try {
             foreach ($i in 1..$Repeticiones) {
                 $folder = "$job\$ext$i"
                 New-Item -ItemType Directory $folder | Out-Null
-                Copy-Item "$job\base.$ext" $folder
+                if ($ext -eq 'pdf') {
+                    Copy-Item "$job\base.pdf" "$folder\figure.pdf"
+                    New-Item -ItemType File "$folder\main.tex" | Out-Null
+                    $worker.ConvertFigure($drive,$folder)
+                    Remove-Item -LiteralPath "$folder\figure.pdf"
+                    Move-Item "$folder\figure.png" "$folder\base.pdf"
+                } else { Copy-Item "$job\base.$ext" $folder }
                 @"
 \documentclass{article}
 \usepackage{graphicx}
@@ -178,6 +189,9 @@ try {
 "@ | Set-Content "$folder\main.tex"
                 ('\clearpage Ver seccion~\ref{inicio}. $E=mc^2$' * 10) | Set-Content "$folder\parte.tex"
                 Compile $folder 2 11
+                if ($ext -eq 'pdf' -and !(Select-String -LiteralPath "$folder\main.log" -SimpleMatch 'PNG copy')) {
+                    throw 'No se confirmó la inclusión como PNG.'
+                }
                 $text = & "$source\bin\windows\pdftotext.exe" "$folder\main.pdf" -
                 if ($LASTEXITCODE -or @($text -match 'Ver seccion 1\.').Count -ne 10) {
                     throw 'No se resolvieron todas las referencias.'

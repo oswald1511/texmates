@@ -43,7 +43,7 @@ export async function checkImages(directory: string, active: string[], archived:
 }
 
 export async function projectImage(req: IncomingMessage, res: ServerResponse, directory: string,
-  active: string[], archived: Set<string>, name?: string) {
+  active: string[], archived: Set<string>, name?: string, convertFigure?: (pdf: Buffer) => Promise<Buffer>) {
   const end = (status: number) => { res.writeHead(status).end() }
   if (name) {
     if (!imageName.test(name)) return end(404)
@@ -67,12 +67,22 @@ export async function projectImage(req: IncomingMessage, res: ServerResponse, di
   const size = Number(req.headers['content-length'])
   if (!Number.isSafeInteger(size) || size < 1 || size > maxBytes) return end(413)
   await mkdir(directory, { recursive: true })
-  if (!await checkImages(directory, active, archived, size)) return end(413)
+  const pdf = req.headers['content-type'] === 'application/pdf'
+  if (pdf && !convertFigure) return end(415)
+  if (!await checkImages(directory, active, archived, pdf ? 1 : size)) return end(413)
   const chunks: Buffer[] = []
   for await (const chunk of req) chunks.push(chunk)
-  const bytes = Buffer.concat(chunks)
+  let bytes: Buffer = Buffer.concat(chunks)
+  if (bytes.length !== size) return end(400)
+  if (pdf && convertFigure) {
+    if (!/^%PDF-(?:1\.[0-7]|2\.0)[\r\n]/.test(bytes.subarray(0,10).toString('latin1')) ||
+        !bytes.subarray(-1024).includes('%%EOF')) return end(415)
+    try { bytes = await convertFigure(bytes) } catch { return end(422) }
+    if (bytes.length > maxBytes || !await checkImages(directory,active,archived,bytes.length)) return end(413)
+    if (format(bytes) !== 'png' || bytes.readUInt32BE(16) > 3508 || bytes.readUInt32BE(20) > 3508) return end(422)
+  }
   const ext = format(bytes)
-  if (!ext || req.headers['content-type'] !== (ext === 'png' ? 'image/png' : 'image/jpeg')) return end(415)
+  if (!ext || (!pdf && req.headers['content-type'] !== (ext === 'png' ? 'image/png' : 'image/jpeg'))) return end(415)
   const id = `${randomBytes(16).toString('hex')}.${ext}`
   await writeFile(join(directory, id), bytes, { flag: 'wx', mode: 0o600 })
   res.writeHead(201, { 'Content-Type': 'application/json' }).end(JSON.stringify({ id }))

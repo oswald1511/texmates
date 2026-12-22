@@ -191,6 +191,7 @@ let statusTimer: number | undefined
 const isCompiling = ref(false)
 const packageProgress = ref('')
 let remoteCompiler = false
+const pdfFigures = ref(false)
 const isLoadingCompiler = ref(false)
 const compilerDownload = ref<{ loaded: number; total: number } | null>(null)
 const downloadLabel = computed(() => {
@@ -911,7 +912,8 @@ async function compileLatex() {
       if (item.kind === 'text') compiledIds.set(item.path, item.id)
       if (!validPath(item.path) || paths.has(item.path)) throw new Error(`Revisá la ruta duplicada o inválida: ${item.path}`)
       paths.add(item.path)
-      if (item.kind === 'image' && !/\.(png|jpe?g)$/i.test(item.path)) throw new Error(`Imagen inválida: ${item.path}`)
+      if (item.kind === 'image' && !/\.(png|jpe?g)$/i.test(item.path) &&
+        !(pdfFigures.value && /\.pdf$/i.test(item.path) && item.id.endsWith('.png'))) throw new Error(`Imagen inválida: ${item.path}`)
       if (item.kind === 'text') filesForCompile[item.path] = item.id === activeFile.value
         ? view.value.state.doc.toString() : projectFiles.value[item.id]!
     }
@@ -1017,6 +1019,7 @@ async function authorizeProject(id: string, signal: AbortSignal) {
   if (!response.ok) throw new Error('El enlace no es válido o el documento ya no está disponible.')
   const access = await response.json()
   remoteCompiler = access.remoteCompiler === true
+  pdfFigures.value = access.pdfFigures === true
   readOnly.value = access.role === 'view'
   projectName.value = access.name ?? ''
   viewLink.value = access.view ?? ''
@@ -1391,7 +1394,7 @@ onMounted(() => {
     >
       <!-- Files Sidebar -->
       <div v-if="!filesSidebarCollapsed" id="files-sidebar" class="panel files-sidebar">
-        <ProjectExplorer :items="tree" :active="activeFile" :project="docId" :readonly="readOnly" :uploads="usesProjectLinks"
+        <ProjectExplorer :items="tree" :active="activeFile" :project="docId" :readonly="readOnly" :uploads="usesProjectLinks" :pdf-figures="pdfFigures"
           @open="switchFile" @create="createFile" @move="moveFile" :remove="deleteFile" />
       </div>
 

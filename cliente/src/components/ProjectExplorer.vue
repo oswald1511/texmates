@@ -2,7 +2,7 @@
 import { computed, nextTick, ref } from 'vue'
 import { basename, uploadImage, imageUrl, join, parent, validPath, type Entry } from '../lib/projectTree'
 
-const props = defineProps<{ items: Entry[]; active: string; project: string; readonly: boolean; uploads: boolean; remove: (item: Entry) => Promise<void> }>()
+const props = defineProps<{ items: Entry[]; active: string; project: string; readonly: boolean; uploads: boolean; pdfFigures: boolean; remove: (item: Entry) => Promise<void> }>()
 const emit = defineEmits<{
   open: [id: string]
   create: [entry: Entry, text: string]
@@ -138,7 +138,8 @@ function expand(dir: string) {
 function available(path: string, name: string, kind: Entry['kind']) {
   if (!validPath(path) || name.includes('/')) return fail('Nombre inválido o ruta demasiado larga.')
   if (kind === 'text' && !/\.(tex|bib|sty|cls|txt|bst|def|cfg)$/i.test(name)) return fail('Usá una extensión de texto LaTeX, por ejemplo .tex o .bib.')
-  if (kind === 'image' && !/\.(png|jpe?g)$/i.test(name)) return fail('Solo se admiten imágenes PNG y JPG.')
+  if (kind === 'image' && !/\.(png|jpe?g)$/i.test(name) && !(props.pdfFigures && /\.pdf$/i.test(name))) return fail('Solo se admiten imágenes PNG y JPG.')
+  if (/^main\.pdf$/i.test(path)) return fail('El nombre main.pdf está reservado para el resultado.')
   if (props.items.some(item => item.path === path)) return fail('Ya existe un elemento con ese nombre.')
   return true
 }
@@ -149,7 +150,8 @@ function move(item: Entry, dir: string, name = basename(item.path)) {
   if (!name || props.readonly || item.id === 'main.tex' || path === item.path) return
   if (dir === item.path || dir.startsWith(item.path + '/')) return fail('No podés mover una carpeta dentro de sí misma.')
   if (!available(path, name, item.kind)) return
-  if (item.kind === 'image' && name.toLowerCase().endsWith('.png') !== item.id.endsWith('.png')) return fail('Conservá el formato original.')
+  if (item.kind === 'image' && (/\.(png|pdf)$/i.test(name) !== item.id.endsWith('.png') ||
+    /\.pdf$/i.test(name) !== /\.pdf$/i.test(item.path))) return fail('Conservá el formato original.')
   if (props.items.some(i => i.path.startsWith(item.path + '/') && !validPath(path + i.path.slice(item.path.length)))) return fail('La ruta resultante es demasiado larga.')
   emit('move', item, path)
   expand(dir)
@@ -162,11 +164,12 @@ async function upload(files: FileList | null, dir: string) {
   try {
     for (const file of Array.from(files)) {
       const path = join(dir, file.name)
-      const kind = /\.(png|jpe?g)$/i.test(file.name) ? 'image' : 'text'
+      const pdf = /\.pdf$/i.test(file.name)
+      const kind = /\.(png|jpe?g|pdf)$/i.test(file.name) ? 'image' : 'text'
       if (!available(path, file.name, kind)) continue
       if (file.size > (kind === 'image' ? 5_000_000 : 500_000)) throw new Error('Máximo: 5 MB por imagen y 500 KB por texto.')
       if (kind === 'image' && !props.uploads) throw new Error('Las imágenes requieren un proyecto con enlace.')
-      if (kind === 'image' && file.type !== (/\.png$/i.test(file.name) ? 'image/png' : 'image/jpeg')) {
+      if (kind === 'image' && file.type !== (pdf ? 'application/pdf' : /\.png$/i.test(file.name) ? 'image/png' : 'image/jpeg')) {
         throw new Error('El formato de la imagen no coincide con la extensión.')
       }
       const id = kind === 'image' ? await uploadImage(props.project, file) : crypto.randomUUID()
@@ -201,9 +204,10 @@ function copy(path: string) {
         <button title="Nuevo archivo" aria-label="Nuevo archivo" @click="choose('text')"><svg viewBox="0 0 24 24"><path d="M13 21H4V3h10l5 5v5M14 3v6h5M18 14v8m-4-4h8"/></svg></button>
         <button title="Nueva carpeta" aria-label="Nueva carpeta" @click="choose('folder')"><svg viewBox="0 0 24 24"><path d="M12 20H2V5h8l2 3h10v5m-4 1v8m-4-4h8"/></svg></button>
         <button title="Subir archivos" aria-label="Subir archivos" :disabled="busy" @click="choose('image')"><svg viewBox="0 0 24 24"><path d="M12 16V3m-6 6 6-6 6 6M3 15v6h18v-6"/></svg></button>
-        <input ref="input" type="file" hidden multiple accept=".png,.jpg,.jpeg,.tex,.bib,.sty,.cls,.txt,.bst,.cfg,.def" @change="upload(input?.files ?? null, destination)">
+        <input ref="input" type="file" hidden multiple :accept="'.png,.jpg,.jpeg,.tex,.bib,.sty,.cls,.txt,.bst,.cfg,.def' + (pdfFigures ? ',.pdf' : '')" @change="upload(input?.files ?? null, destination)">
       </template>
     </header>
+    <small v-if="pdfFigures && !readonly" class="figure-note" role="status">{{ busy ? 'Procesando archivos…' : 'Figuras PDF: se guarda la primera página como PNG con el nombre original.' }}</small>
     <div class="list">
       <div v-for="item in rows" :key="item.id" class="row" :class="{active:item.id === active}" :title="item.path"
         :draggable="!readonly && item.id !== 'main.tex'" @dragstart="dragged = item; $event.dataTransfer?.setData('text/plain', item.path)" @dragend="dragged = undefined"
@@ -269,6 +273,7 @@ function copy(path: string) {
 </template>
 
 <style scoped>
+.figure-note { display:block; padding:6px 12px; font-size:12px; line-height:1.4; color:var(--text); }
 .explorer{display:flex;flex-direction:column;min-height:0;flex:1;color:var(--text);font-size:13px;container-type:inline-size}
 header,.row,.name{display:flex;align-items:center}
 header{padding:6px;border-bottom:1px solid var(--border);background:var(--surface);min-height:30px}

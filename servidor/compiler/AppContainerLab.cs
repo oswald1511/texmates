@@ -102,6 +102,9 @@ public class Native : IDisposable {
   public void EditorPass(string root,string wd,bool bibliography){
     Run(root,wd,15000,null,true,bibliography);
   }
+  public void ConvertFigure(string root,string wd){
+    Run(root,wd,15000,figure:true);
+  }
   public long peak=0;
   public long cpuTicks=0;
   public Task<double> Test(string root,string wd,int passes){
@@ -161,9 +164,10 @@ public class Native : IDisposable {
       CheckSpace(wd,budget);
     }
   }
-  void Run(string root,string wd,uint timeout,Probe? probe=null,bool editor=false,bool bibliography=false){
-    string exe=root+@"\tex\bin\windows\"+(probe.HasValue?"ResourceProbe.exe":bibliography?"bibtex.exe":"pdflatex.exe");
-    string args=probe.HasValue?probe.Value.ToString():bibliography?"main":
+  void Run(string root,string wd,uint timeout,Probe? probe=null,bool editor=false,bool bibliography=false,bool figure=false){
+    string exe=root+@"\tex\bin\windows\"+(figure?"pdftoppm.exe":probe.HasValue?"ResourceProbe.exe":bibliography?"bibtex.exe":"pdflatex.exe");
+    string args=figure?"-f 1 -l 1 -singlefile -cropbox -scale-to 3508 -png figure.pdf figure":
+      probe.HasValue?probe.Value.ToString():bibliography?"main":
       "-no-shell-escape -interaction=nonstopmode -halt-on-error "+(editor?"-file-line-error ":"")+"main.tex";
     long budget=probe==Probe.Disk?1024*1024:128L*1024*1024;
     CheckSpace(wd,budget);
@@ -212,7 +216,7 @@ public class Native : IDisposable {
       cpuTicks+=kernel+user;
       Check(QueryInformationJobObject(job,9,out limits,Marshal.SizeOf<Limits>(),IntPtr.Zero));
       peak=Math.Max(peak,(long)limits.peakJob.ToUInt64());
-      if(code!=0)throw new Exception((probe.HasValue?"Prueba "+probe:bibliography?"bibtex":"pdflatex")+" "+code.ToString("X")+" "+wd);
+      if(code!=0)throw new Exception((figure?"pdftoppm":probe.HasValue?"Prueba "+probe:bibliography?"bibtex":"pdflatex")+" "+code.ToString("X")+" "+wd);
     }finally{
       if(pi.process!=IntPtr.Zero){TerminateProcess(pi.process,1);CloseHandle(pi.process);CloseHandle(pi.thread);}
       if(token!=IntPtr.Zero)CloseHandle(token);

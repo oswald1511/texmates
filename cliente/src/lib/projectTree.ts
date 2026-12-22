@@ -50,6 +50,8 @@ export async function uploadImage(project: string, file: File) {
   })
   if (!response.ok) throw new Error(response.status === 413
     ? 'Límite de imágenes: 5 MB por archivo, 25 MB activos y 50 MB en el historial.'
-    : response.status === 415 ? 'La imagen debe ser PNG o JPG.' : 'No se pudo guardar el cambio. Volvé a intentar.')
+    : response.status === 415 ? 'Formato de imagen inválido o no admitido.'
+    : response.status === 422 ? 'No se pudo convertir la primera página del PDF. Revisá que sea válido y no tenga contraseña.'
+    : 'No se pudo guardar el cambio. Volvé a intentar.')
   return (await response.json()).id as string
 }

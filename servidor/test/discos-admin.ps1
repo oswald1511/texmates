@@ -5,7 +5,8 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^S-1-5-21-[0-9-]+$')][string]$Owner,
     [Parameter(Mandatory)][ValidatePattern('^S-1-15-2-[0-9-]+$')][string[]]$Profiles,
     [switch]$Servicio,
-    [switch]$Editor
+    [switch]$Editor,
+    [switch]$Recuperar
 )
 $ErrorActionPreference = 'Stop'
 Import-Module "$PSHOME\Modules\Storage\Storage.psd1"
@@ -18,6 +19,22 @@ $binary = "`"$lab\DiskService.exe`""
 if ($Action -eq 'retirar') {
     if (!(Test-Path -LiteralPath $lab)) { return }
     if ((Get-Item -LiteralPath $lab).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Ruta inválida.' }
+    if ($Recuperar) {
+        $key = "HKLM:\SYSTEM\CurrentControlSet\Services\$name"
+        $settings = Get-ItemProperty -LiteralPath $key
+        if (!$Servicio -or (Get-Service $name).Status -ne 'Stopped' -or $settings.Start -ne 3 -or
+            $settings.ImagePath -ne $binary -or $settings.ObjectName -ne 'LocalSystem') { throw 'Servicio inesperado o activo.' }
+        foreach ($child in Get-ChildItem -LiteralPath $lab -Force) {
+            if ($child.PSIsContainer -or ($child.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                throw 'Contenido inesperado.'
+            }
+        }
+        foreach ($i in 0,1) {
+            $expected = "D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGWGXSD;;;$Owner)(A;;GRGWGX;;;$($Profiles[$i]))"
+            if ((Get-Content "$lab\slot$i.sddl" -Raw).Trim() -cne $expected -or
+                (Get-DiskImage -ImagePath "$lab\slot$i.vhdx").Attached) { throw 'Disco en uso o de otro usuario.' }
+        }
+    }
     if ($Servicio -and (Get-Service -Name $name -ErrorAction SilentlyContinue)) {
         $key = "HKLM:\SYSTEM\CurrentControlSet\Services\$name"
         if ((Get-ItemProperty -LiteralPath $key).ImagePath -ne $binary) { throw 'Servicio inesperado.' }
@@ -40,7 +57,7 @@ if ($Action -eq 'retirar') {
         if (Test-Path -LiteralPath "$lab\$file") { Remove-Item -LiteralPath "$lab\$file" }
     }
     [IO.Directory]::Delete($lab)
-    if ($sizes.Count -eq 2) {
+    if ($sizes.Count -eq 2 -and !$Recuperar) {
         # Crear un archivo nuevo y exclusivo, nunca sobrescribir archivos del usuario.
         $report = Join-Path ([IO.Path]::GetTempPath()) "TexmatesLab-$Id.sizes"
         $stream = [IO.File]::Open($report, 'CreateNew', 'Write')

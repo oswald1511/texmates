@@ -246,7 +246,7 @@ export async function createProjectLinks(repo: Repo, origin: string, file: strin
             res.writeHead(403).end()
             return
           }
-          await projectImage(req, res, directory(id), active, write ? state.archived() : new Set(), image[2])
+          await projectImage(req, res, directory(id), active, write ? state.archived() : new Set(), image[2], engine?.convertFigure)
         }
         if (write) await state.serialize(serve)
         else await serve()
@@ -294,6 +294,7 @@ export async function createProjectLinks(repo: Repo, origin: string, file: strin
     sendJson(res, 200, {
       role: access.role,
       remoteCompiler: !!compiler,
+      pdfFigures: !!engine?.convertFigure,
       name: keys.get(route.id)?.name,
       view: access.role === 'edit' ? link(route.id, keys.get(route.id)!.view) : undefined,
     })
