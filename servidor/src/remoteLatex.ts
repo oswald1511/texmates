@@ -39,7 +39,8 @@ export function createCompiler(engine: LatexEngine) {
   const projects = new Map<string, { hash: string; result: Promise<string | number> }>()
   const waiting: Array<() => void> = []
   let active = 0
-  async function compile(hash: string, directory: string, current: () => Project, authorized: () => boolean) {
+  const status = new Map<string,string>()
+  async function compile(id: string, hash: string, directory: string, current: () => Project, authorized: () => boolean) {
     let acquired = false
     try {
       let version
@@ -63,7 +64,7 @@ export function createCompiler(engine: LatexEngine) {
         if (size > 25_000_000) return 413
         version.files[path] = bytes
       }
-      return JSON.stringify(await engine(version.files))
+      return JSON.stringify(await engine(version.files, message => status.set(id, message)))
     } catch {
       return 503
     } finally {
@@ -75,14 +76,17 @@ export function createCompiler(engine: LatexEngine) {
     }
   }
 
-  return async (id: string, hash: string, directory: string, current: () => Project,
+  const submit = async (id: string, hash: string, directory: string, current: () => Project,
     authorized: () => boolean, res: ServerResponse) => {
     // Varios colaboradores pueden esperar el mismo PDF, nunca el de otro proyecto.
     let job = projects.get(id)
     if (job && job.hash !== hash) return res.writeHead(429).end()
     if (!job) {
       if (projects.size >= 10) return res.writeHead(429).end()
-      const result = compile(hash, directory, current, authorized).finally(() => projects.delete(id))
+      const result = compile(id, hash, directory, current, authorized).finally(() => {
+        projects.delete(id)
+        status.delete(id)
+      })
       job = { hash, result }
       projects.set(id, job)
     }
@@ -92,4 +96,7 @@ export function createCompiler(engine: LatexEngine) {
     if (typeof output === 'number') return res.writeHead(output).end()
     res.writeHead(200, { 'Content-Type': 'application/json', 'X-Content-Type-Options': 'nosniff' }).end(output)
   }
+  return Object.assign(submit, {
+    progress: (id: string, hash: string) => projects.get(id)?.hash === hash ? status.get(id) ?? '' : '',
+  })
 }

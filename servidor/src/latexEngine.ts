@@ -5,4 +5,4 @@ export type LatexResult =
   | { success: true; log: string; pdf: string } // PDF en base64
   | { success: false; log: string }
 
-export type LatexEngine = (files: LatexFiles) => Promise<LatexResult>
+export type LatexEngine = (files: LatexFiles, progress?: (message: string) => void) => Promise<LatexResult>

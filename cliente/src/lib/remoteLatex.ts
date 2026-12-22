@@ -1,15 +1,30 @@
 import type { Entry } from './projectTree'
 
 export async function compileRemote(id: string, entries: Entry[], files: Record<string, string | Uint8Array>,
-  signal: AbortSignal) {
+  signal: AbortSignal, progress: (message: string) => void) {
   const manifest = entries.filter(item => item.kind !== 'folder')
     .map(item => [item.path, item.kind, item.kind === 'image' ? item.id : files[item.path]] as const)
     .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
   const bytes = new TextEncoder().encode(JSON.stringify(manifest))
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
   const version = Array.from(hash, n => n.toString(16).padStart(2, '0')).join('')
-  const response = await fetch(`/proyectos/${id}/compilar`, {
-    method: 'POST', signal, headers: { 'X-Texmates-Version': version },
+  const url = `/proyectos/${id}/compilar`
+  const options = { method: 'POST', signal, headers: { 'X-Texmates-Version': version } }
+  let done = false
+  async function check() {
+    try {
+      const r = await fetch(`${url}/estado`, options)
+      if (!r.ok) return
+      const { message } = await r.json()
+      if (!done && !signal.aborted) progress(message)
+    } catch { /* Una consulta de estado fallida no cancela el PDF. */ }
+    if (!done && !signal.aborted) timer = setTimeout(check, 700)
+  }
+  let timer = setTimeout(check, 500)
+  const response = await fetch(url, options).finally(() => {
+    done = true
+    clearTimeout(timer)
+    progress('')
   })
   if (response.status === 409) throw new Error('El documento cambió o todavía se está sincronizando. Volvé a compilar.')
   if (response.status === 429) throw new Error('El compilador está ocupado. Volvé a intentar en unos segundos.')

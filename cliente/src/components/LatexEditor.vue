@@ -189,6 +189,7 @@ let shareTimer: number | undefined
 const projectStatus = ref('')
 let statusTimer: number | undefined
 const isCompiling = ref(false)
+const packageProgress = ref('')
 let remoteCompiler = false
 const isLoadingCompiler = ref(false)
 const compilerDownload = ref<{ loaded: number; total: number } | null>(null)
@@ -925,7 +926,8 @@ async function compileLatex() {
       filesForCompile[item.path] = bytes
     }))
     const result = remoteCompiler
-      ? await compileRemote(docId.value, snapshot, filesForCompile, editorLoad.signal)
+      ? await compileRemote(docId.value, snapshot, filesForCompile, editorLoad.signal,
+          message => { packageProgress.value = message })
       : await compileProject(filesForCompile, sourceName, {
       signal: editorLoad.signal,
       onDownload: (progress) => { compilerDownload.value = progress },
@@ -1338,6 +1340,7 @@ onMounted(() => {
     </div>
 
     <p v-if="projectStatus" class="compiler-download" role="alert">{{ projectStatus }}</p>
+    <p v-if="packageProgress" class="compiler-download" role="status">{{ packageProgress }}</p>
     <p v-if="compilerDownload" class="compiler-download" role="status">
       {{ downloadLabel }}. La primera descarga puede tardar unos minutos.
     </p>

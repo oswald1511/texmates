@@ -69,6 +69,7 @@ export async function createProjectLinks(repo: Repo, origin: string, file: strin
   const allowUpload = rateLimit(60)
   const allowVersion = rateLimit(60)
   const allowCompile = rateLimit(120)
+  const allowProgress = rateLimit(1500)
   const compiler = engine ? createCompiler(engine) : null
   const histories = new Map<string, ReturnType<typeof openHistory>>()
   const directory = (id: string) => `${file}.imagenes/${hash(id).toString('hex')}`
@@ -161,7 +162,7 @@ export async function createProjectLinks(repo: Repo, origin: string, file: strin
   }
 
   async function handleRequest(req: IncomingMessage, res: ServerResponse) {
-    const compile = /^\/proyectos\/([1-9A-HJ-NP-Za-km-z]{1,64})\/compilar$/.exec(req.url ?? '')
+    const compile = /^\/proyectos\/([1-9A-HJ-NP-Za-km-z]{1,64})\/compilar(\/estado)?$/.exec(req.url ?? '')
     if (compile && compiler) {
       const id = compile[1]
       res.setHeader('Cache-Control', 'no-store')
@@ -170,6 +171,10 @@ export async function createProjectLinks(repo: Repo, origin: string, file: strin
       if (!authorized()) res.writeHead(403).end()
       else if (typeof digest !== 'string' || !/^[0-9a-f]{64}$/.test(digest) ||
         req.headers['transfer-encoding'] || Number(req.headers['content-length'] ?? 0) !== 0) res.writeHead(400).end()
+      else if (compile[2]) {
+        if (!allowProgress()) res.writeHead(429).end()
+        else sendJson(res, 200, { message: compiler.progress(id, digest) })
+      }
       else if (!allowCompile()) res.writeHead(429).end()
       else {
         const state = await history(id)

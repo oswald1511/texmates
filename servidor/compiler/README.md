@@ -279,14 +279,38 @@ El límite automático es 100 000 000 bytes de paquetes comprimidos por
 compilación, incluidas las dependencias y hasta cuatro reintentos por
 archivos faltantes. Cada lote adicional que supere el límite requiere un
 Sí en Windows en la máquina anfitriona. Sin respuesta en 120 segundos
-se cancela. El progreso se muestra en la consola del host.
+se cancela. El editor muestra la etapa actual y el nombre y tamaño del
+paquete durante la descarga. Solo quienes tienen acceso al proyecto pueden
+consultar el progreso de la versión en curso.
 
 `%LOCALAPPDATA%\Texmates\texlive-cache` conserva el índice y los archivos
 comprimidos. Se comprueba SHA-512 antes de usarlos. La copia temporal de
 TeX Live recibe los archivos en `texmf-local`. El editor no ejecuta las
-acciones de instalación del catálogo. Se excluyen paquetes con esas acciones,
-binarios y proveedores ambiguos. No hay resolución general de mapas de
-fuentes. Si cambia el repositorio y falla la verificación de una descarga,
-cerrar el laboratorio y renovar el índice retirando los tres archivos
-`texlive.tlpdb*` de esa caché. El límite por compilación no limita el
-espacio total de la caché. Mantener esta prueba fuera de Internet.
+acciones de instalación del catálogo. Se filtran binarios, paquetes de
+desarrollo, proveedores ambiguos y paquetes con acciones de instalación.
+Para CM Super se admiten solo declaraciones de mapas conocidas y el host
+incorpora los mapas T1 y TS1 a la copia temporal.
+
+El índice se revisa al compilar una vez transcurridas 24 horas, sin proceso
+permanente. Primero se consulta la suma publicada; solo si cambió se baja
+el índice completo. Se conserva la versión previa si falla la actualización.
+Los índices firmados anteriores permiten seguir usando versiones descargadas.
+No se cambia automáticamente de edición de TeX Live.
+
+El detector reconoce `\IfFileExists` literal y envoltorios sencillos de un
+argumento. También interpreta `FALTA: nombre.sty` aunque haya PDF, errores
+de archivo ausente y fuentes EC como `ecti1200`. No interpreta macros
+arbitrarias ni resuelve todas las familias tipográficas.
+
+Antes de iniciar el ensayo se pueden definir estas variables en PowerShell:
+
+```powershell
+$env:TEXMATES_PACKAGE_MB = '2000' # MB decimales; predeterminado 2 GB
+$env:TEXMATES_OFFLINE = '1'      # opcional: bloquear descargas del gestor
+```
+
+El presupuesto suma los archivos comprimidos persistentes y una estimación
+de los archivos instalados en esta sesión según los bloques de TeX Live.
+No incluye el motor base, índices ni espacio temporal de extracción. No es
+una cuota física. Mantener esta prueba fuera de Internet. El puerto 4193 se
+admite como segunda instancia de verificación local, con datos separados.

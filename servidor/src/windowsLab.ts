@@ -48,7 +48,7 @@ async function output(path: string, limit: number) {
 // Solo para el laboratorio local con dos VHDX ya montados.
 export function createWindowsLab(config: string, origin: string): LatexEngine {
   const { root, pwsh, units, sids } = JSON.parse(config)
-  if (process.platform !== 'win32' || origin !== 'http://127.0.0.1:4192' ||
+  if (process.platform !== 'win32' || !['http://127.0.0.1:4192','http://127.0.0.1:4193'].includes(origin) ||
       !process.env.TEXMATES_DATA_DIR || process.env.TEXMATES_COMPILER_KEY ||
       !Array.isArray(units) || !Array.isArray(sids) || units.length !== 2 || sids.length !== 2 ||
       new Set([root, ...units]).size !== 3 || new Set(sids).size !== 2 ||

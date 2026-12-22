@@ -3,7 +3,23 @@ import test from 'node:test'
 import { createHash } from 'node:crypto'
 import { createCompiler } from '../dist/remoteLatex.js'
 import { validWindowsPaths, createWindowsLab } from '../dist/windowsLab.js'
-import { budget, catalog, requests } from '../dist/texCatalog.js'
+import { budget, catalog, requests, diagnostics, storageLimit } from '../dist/texCatalog.js'
+
+test('resuelve condicionales, envoltorios, avisos de Ã©xito parcial y fuentes EC', () => {
+  const source = String.raw`\newcommand{\comprobar}[1]{%
+    \stepcounter{total}%
+    \IfFileExists{#1.sty}{\usepackage{#1}}{}}
+    \comprobar{cleveref}
+    \IfFileExists{otro.cls}{}{}
+    % \comprobar{omitir}`
+  assert.deepEqual([...requests({'main.tex':source})],['cleveref.sty','otro.cls'])
+  assert.deepEqual([...diagnostics("FALTA: a.sty\nFALTA: b.cls\nFALTA: ../malo.sty\nFont ecti1200 at 600 not found")],
+    ['a.sty','b.cls','cm-super-t1.enc'])
+  assert.deepEqual([...diagnostics("LaTeX Error: File `a.sty' not found.")],['a.sty'])
+  assert.equal(storageLimit('2000'),2_000_000_000)
+  assert.throws(() => storageLimit('0'))
+  assert.throws(() => storageLimit('NaN'))
+})
 
 test('los reintentos comparten 100 MB y solo el host puede ampliar el lÃ­mite', async () => {
   const prompts = []
@@ -58,7 +74,8 @@ test('un fallo libera el turno; solo se comparte el resultado de la misma versiÃ
   const calls = []
   const first = Promise.withResolvers()
   const second = Promise.withResolvers()
-  const compiler = createCompiler(async files => {
+  const compiler = createCompiler(async (files, progress) => {
+    progress('Preparando paquetes')
     calls.push(files['main.tex'])
     if (calls.length === 1) return first.promise
     if (calls.length === 2) return second.promise
@@ -69,10 +86,14 @@ test('un fallo libera el turno; solo se comparte el resultado de la misma versiÃ
   const b = request(compiler, 'b', 'dos')
   const reader = request(compiler, 'b', 'dos', () => authorized)
   const c = request(compiler, 'c', 'dos')
+  const version = createHash('sha256').update(JSON.stringify([['main.tex','text','uno']])).digest('hex')
+  assert.equal(compiler.progress('a',version),'Preparando paquetes')
+  assert.equal(compiler.progress('b',version),'')
   assert.equal((await request(compiler, 'b', 'tres')).status, 429)
   assert.deepEqual(calls, ['uno', 'dos'])
   first.reject(new Error('motor no disponible'))
   assert.equal((await a).status, 503)
+  assert.equal(compiler.progress('a',version),'')
   assert.equal(JSON.parse((await c).body).log, 'otro proyecto')
   authorized = false
   second.resolve({ success: false, log: 'error de sintaxis' })
