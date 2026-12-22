@@ -23,6 +23,8 @@ public class Native : IDisposable {
   }
   [DllImport("userenv.dll", CharSet=CharSet.Unicode)]static extern int CreateAppContainerProfile(string n,string display,string desc,IntPtr cap,uint count,out IntPtr sid);
   [DllImport("userenv.dll", CharSet=CharSet.Unicode)]static extern int DeleteAppContainerProfile(string n);
+  [DllImport("userenv.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
+  static extern int DeriveAppContainerSidFromAppContainerName(string name,out IntPtr sid);
   [DllImport("advapi32.dll")]static extern IntPtr FreeSid(IntPtr p);
   [DllImport("kernel32",SetLastError=true)]static extern bool InitializeProcThreadAttributeList(IntPtr list,int count,int flags,ref IntPtr size);
   [DllImport("kernel32",SetLastError=true)]static extern bool UpdateProcThreadAttribute(IntPtr list,int flags,IntPtr attr,ref Caps value,IntPtr size,IntPtr prev,IntPtr ret);
@@ -37,6 +39,7 @@ public class Native : IDisposable {
   [DllImport("kernel32")]static extern bool CloseHandle(IntPtr h);
   [DllImport("kernel32")]static extern uint WaitForSingleObject(IntPtr h,uint ms);
   [DllImport("kernel32")]static extern bool GetExitCodeProcess(IntPtr h,out uint code);
+  [DllImport("kernel32",SetLastError=true)]static extern bool GetProcessTimes(IntPtr h,out long created,out long exited,out long kernel,out long user);
   [DllImport("kernel32")]static extern bool TerminateProcess(IntPtr h,uint code);
   [DllImport("advapi32",SetLastError=true)]static extern bool OpenProcessToken(IntPtr h,int access,out IntPtr token);
   [DllImport("advapi32",SetLastError=true)]static extern bool GetTokenInformation(IntPtr token,int type,out int flag,int size,out int len);
@@ -60,7 +63,27 @@ public class Native : IDisposable {
   string name="Texmates.Lab."+Guid.NewGuid().ToString("N");
   IntPtr sid;
   public string Sid {get{return new SecurityIdentifier(sid).Value;}}
+  public string ProfileName => name;
   public Native(){Marshal.ThrowExceptionForHR(CreateAppContainerProfile(name,name,name,IntPtr.Zero,0,out sid));}
+  // El dueño de la sesión conserva el SID asignado en las ACL del disco.
+  // El almacenamiento privado del perfil se descarta entre trabajos.
+  public void ResetProfile(string profile){
+    if(!profile.StartsWith("Texmates.Lab.",StringComparison.Ordinal) ||
+       !Guid.TryParseExact(profile.Substring("Texmates.Lab.".Length),"N",out _))
+      throw new ArgumentException("Perfil no válido");
+    Marshal.ThrowExceptionForHR(DeriveAppContainerSidFromAppContainerName(profile,out var expected));
+    try{
+      if(new SecurityIdentifier(expected).Value!=Sid)throw new ArgumentException("Identidad incorrecta");
+    }finally{FreeSid(expected);}
+    int result=DeleteAppContainerProfile(profile);
+    if(result!=unchecked((int)0x80070002))Marshal.ThrowExceptionForHR(result);
+    string path=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Packages",profile);
+    if(Directory.Exists(path))throw new IOException("El perfil conserva datos del trabajo anterior");
+    Marshal.ThrowExceptionForHR(CreateAppContainerProfile(profile,profile,profile,IntPtr.Zero,0,out var next));
+    try{
+      if(new SecurityIdentifier(next).Value!=Sid)throw new IOException("Cambió la identidad del perfil");
+    }finally{FreeSid(next);}
+  }
   GCHandle borrowedSid;
   public Native(string existingSid){
     if(!existingSid.StartsWith("S-1-15-2-",StringComparison.Ordinal))throw new ArgumentException();
@@ -80,6 +103,7 @@ public class Native : IDisposable {
     Run(root,wd,15000,null,true,bibliography);
   }
   public long peak=0;
+  public long cpuTicks=0;
   public Task<double> Test(string root,string wd,int passes){
     return Test(root,wd,passes,15000);
   }
@@ -153,7 +177,7 @@ public class Native : IDisposable {
     var env=Marshal.StringToHGlobalUni(
       $"APPDATA={wd}\0HOME={wd}\0LOCALAPPDATA={wd}\0openin_any=p\0openout_any=p\0"+
       $"PATH={Path.GetDirectoryName(exe)};{windows}\\System32\0SystemRoot={windows}\0"+
-      $"TEMP={wd}\0TMP={wd}\0WINDIR={windows}\0");
+      $"TEMP={wd}\0TMP={wd}\0USERPROFILE={wd}\0WINDIR={windows}\0");
     IntPtr size=IntPtr.Zero,token=IntPtr.Zero;
     var handles=GCHandle.Alloc(new[]{s.input,s.output},GCHandleType.Pinned);
     bool initialized=false;
@@ -184,6 +208,8 @@ public class Native : IDisposable {
         throw;
       }
       uint code;Check(GetExitCodeProcess(pi.process,out code));
+      Check(GetProcessTimes(pi.process,out _,out _,out long kernel,out long user));
+      cpuTicks+=kernel+user;
       Check(QueryInformationJobObject(job,9,out limits,Marshal.SizeOf<Limits>(),IntPtr.Zero));
       peak=Math.Max(peak,(long)limits.peakJob.ToUInt64());
       if(code!=0)throw new Exception((probe.HasValue?"Prueba "+probe:bibliography?"bibtex":"pdflatex")+" "+code.ToString("X")+" "+wd);

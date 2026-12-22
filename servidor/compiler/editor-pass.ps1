@@ -1,13 +1,35 @@
 # El host fija perfil y volumen. Ningún argumento viene del texto LaTeX.
 param(
     [Parameter(Mandatory)][ValidatePattern('^[D-Z]:$')][string]$Root,
-    [Parameter(Mandatory)][ValidatePattern('^[D-Z]:\\job\\tm-[a-zA-Z0-9_-]+$')][string]$Folder,
-    [Parameter(Mandatory)][ValidatePattern('^S-1-15-2-[0-9-]+$')][string]$Sid
+    [Parameter(Mandatory)][ValidatePattern('^[D-Z]:\\job(\\tm-[a-zA-Z0-9_-]{6})?$')][string]$Folder,
+    [Parameter(Mandatory)][ValidatePattern('^S-1-15-2-[0-9-]+$')][string]$Sid,
+    [Parameter(Mandatory)][ValidatePattern('^Texmates\.Lab\.[a-f0-9]{32}$')][string]$ProfileName,
+    [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{32}-[01]$')][string]$Marker
 )
 $ErrorActionPreference = 'Stop'
+$unit = $Folder.Substring(0,2)
+$recovery = $Folder -eq "$unit\job"
+if ([IO.File]::ReadAllText("$unit\texmates.slot") -cne $Marker) { throw 'Disco incorrecto.' }
 Add-Type -LiteralPath "$Root\worker.dll"
 $worker = [Texmates.Lab.Native]::new($Sid)
+$deadline = [DateTime]::UtcNow.AddSeconds(65)
+do {
+    try { $lease = [IO.File]::Open("$Root\$Marker.lock",'OpenOrCreate','ReadWrite','None'); break }
+    catch [IO.IOException] {
+        if (!$recovery -or [DateTime]::UtcNow -ge $deadline) { throw }
+        Start-Sleep -Milliseconds 100
+    }
+} while ($true)
 try {
+    $worker.ResetProfile($ProfileName)
+    # Solo residuos del disco de esta sesión, bajo exclusión mutua.
+    foreach ($entry in Get-ChildItem -LiteralPath "$unit\job" -Force) {
+        if (!$entry.PSIsContainer -or $entry.Name -cnotmatch '^tm-[a-zA-Z0-9_-]{6}$' -or
+            ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Contenido inesperado en el disco.' }
+        if ($recovery) { [IO.Directory]::Delete($entry.FullName,$true) }
+        elseif ($entry.FullName -ne $Folder) { throw 'Disco ocupado.' }
+    }
+    if ($recovery) { 'clean'; return }
     for ($pass = 0; $pass -lt 3; $pass++) {
         $worker.EditorPass($Root,$Folder,$false)
         $log = Get-Content -LiteralPath "$Folder\main.log" -Raw
@@ -17,10 +39,16 @@ try {
         } elseif ($log -notmatch 'Rerun|undefined (references|citations)|Citation .* undefined' -and
             !(!$pass -and (Test-Path "$Folder\main.toc"))) { break }
     }
+    if ($env:TEXMATES_LAB_METRICS -eq '1') {
+        [Console]::Error.WriteLine("metrics $($worker.cpuTicks) $($worker.peak)")
+    }
     'ok'
 } catch {
     $message = $_.Exception.GetBaseException().Message
     if ($message -match '^pdflatex 1 ') { 'latex-error' }
     elseif ($message -match '^bibtex [12] ') { 'bib-error' }
     else { throw }
-} finally { $worker.Dispose() }
+} finally {
+    try { $worker.ResetProfile($ProfileName) }
+    finally { $worker.Dispose(); $lease.Dispose() }
+}

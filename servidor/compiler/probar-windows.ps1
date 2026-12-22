@@ -10,7 +10,7 @@ param(
     [switch]$ProbarRecursos,
     [switch]$ProbarDiscos,
     [switch]$ProbarServicio,
-    [ValidateSet('Manual','Chrome')][string]$EditorLocal
+    [ValidateSet('Manual','Chrome','Estabilidad')][string]$EditorLocal
 )
 $ErrorActionPreference = 'Stop'
 if ($EditorLocal) { $ProbarServicio = $true }
@@ -98,8 +98,8 @@ try {
         # Aplicar las ACL antes de poblar el árbol. La raíz no propaga permisos
         # a las carpetas de trabajo; solo el motor comparte lectura y ejecución.
         $identities = @($worker) + $profiles
-        $traverse = $identities | ForEach-Object { "*$($_.Sid):RX" }
-        $readers = $identities | ForEach-Object { "*$($_.Sid):(OI)(CI)RX" }
+        $traverse = @($identities | ForEach-Object { "*$($_.Sid):RX" })
+        $readers = @($identities | ForEach-Object { "*$($_.Sid):(OI)(CI)RX" })
         & $acl $root /grant @traverse | Out-Null
         if ($LASTEXITCODE) { throw 'Falló el acceso a la raíz.' }
         New-Item -ItemType Directory "$root\tex" | Out-Null

@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { mkdir, mkdtemp, open, lstat, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, open, lstat, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
@@ -46,11 +46,14 @@ async function output(path: string, limit: number) {
 }
 
 // Solo para el laboratorio local con dos VHDX ya montados.
-export function createWindowsLab(config: string, origin: string): LatexEngine {
-  const { root, pwsh, units, sids } = JSON.parse(config)
+export function createWindowsLab(config: string, origin: string,
+  metrics?: (cpuTicks: number, peak: number) => void): LatexEngine {
+  const { root, pwsh, units, sids, profiles, session } = JSON.parse(config)
   if (process.platform !== 'win32' || !['http://127.0.0.1:4192','http://127.0.0.1:4193'].includes(origin) ||
       !process.env.TEXMATES_DATA_DIR || process.env.TEXMATES_COMPILER_KEY ||
       !Array.isArray(units) || !Array.isArray(sids) || units.length !== 2 || sids.length !== 2 ||
+      !/^[a-f0-9]{32}$/.test(session) || !Array.isArray(profiles) || profiles.length !== 2 ||
+      new Set(profiles).size !== 2 || !profiles.every(n => /^Texmates\.Lab\.[a-f0-9]{32}$/.test(n)) ||
       new Set([root, ...units]).size !== 3 || new Set(sids).size !== 2 ||
       ![root, ...units].every(d => /^[D-Z]:$/.test(d)) || !sids.every(s => /^S-1-15-2-[0-9-]+$/.test(s)) ||
       typeof pwsh !== 'string' || !/^[a-z]:\\.*\\pwsh\.exe$/i.test(pwsh)) {
@@ -62,16 +65,36 @@ export function createWindowsLab(config: string, origin: string): LatexEngine {
     const slot = free.pop()
     if (slot === undefined) throw new Error('Sin disco disponible')
     let folder
+    const unit = units[slot]
+    const marker = `${session}-${slot}`
+    const parent = `${unit}\\job`
+    const launch = (path: string) => run(pwsh, ['-NoProfile', '-NonInteractive', '-File', script,
+      root, path, sids[slot], profiles[slot], marker], { windowsHide: true, timeout: 75_000 })
+    async function checkDisk() {
+      if ((await readFile(`${unit}\\texmates.slot`, 'ascii')) !== marker ||
+          !(await lstat(parent)).isDirectory()) throw new Error('Disco de trabajo incorrecto')
+    }
     try {
-      folder = await mkdtemp(`${units[slot]}\\job\\tm-`)
+      await checkDisk()
+      // Tras una interrupción, recuperar incluso un volumen que ya no permite
+      // crear carpetas. Nunca copiar el proyecto nuevo junto a uno abandonado.
+      if ((await readdir(parent)).length) {
+        const recovery = await launch(parent)
+        await checkDisk()
+        if (recovery.stdout.trim() !== 'clean' || (await readdir(parent)).length) {
+          throw new Error('No se pudo recuperar el disco')
+        }
+      }
+      folder = await mkdtemp(join(parent,'tm-'))
       for (const [name, data] of Object.entries(files)) {
         const target = join(folder, name)
         await mkdir(dirname(target), { recursive: true })
         await writeFile(target, data, { flag: 'wx' })
       }
-      const { stdout } = await run(pwsh, ['-NoProfile', '-NonInteractive', '-File', script,
-        root, folder, sids[slot]], { windowsHide: true, timeout: 70_000 })
+      const { stdout, stderr } = await launch(folder)
       const status = stdout.trim()
+      const sample = /^metrics (\d+) (\d+)$/m.exec(stderr)
+      if (sample && metrics) metrics(Number(sample[1]),Number(sample[2]))
       if (!['ok','latex-error','bib-error'].includes(status)) throw new Error('Respuesta inesperada')
       const log = (await output(join(folder, status === 'bib-error' ? 'main.blg' : 'main.log'), 1_000_000)).toString()
       if (status !== 'ok') return { success: false, log }
@@ -81,7 +104,10 @@ export function createWindowsLab(config: string, origin: string): LatexEngine {
       }
       return { success: true, log, pdf: pdf.toString('base64') }
     } finally {
-      if (folder) await rm(folder, { recursive: true, force: true, maxRetries: 3 })
+      if (folder) {
+        await checkDisk()
+        await rm(folder, { recursive: true, force: true, maxRetries: 3 })
+      }
       free.push(slot)
     }
   })

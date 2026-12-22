@@ -17,6 +17,7 @@ function Invoke-DiskAdmin([ValidateSet('crear','retirar')]$action) {
     if ($sids -notmatch "^S-1-15-2-[0-9-]+','S-1-15-2-[0-9-]+$") { throw 'Perfiles inválidos.' }
     $code = "& {`n$helper`n} -Id '$id' -Action '$action' -Owner '$owner' -Profiles @('$sids')"
     if ($Servicio) { $code += ' -Servicio' }
+    if ($EditorLocal) { $code += ' -Editor' }
     $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($code))
     $p = Start-Process "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Verb RunAs `
         -ArgumentList "-NoProfile -NonInteractive -EncodedCommand $encoded" -Wait -PassThru
@@ -74,16 +75,22 @@ try {
     if ($EditorLocal) {
         foreach ($i in 0,1) {
             $volume = [IO.DriveInfo]::new($units[$i])
-            if ($volume.TotalSize -gt 128MB -or $volume.VolumeLabel -ne "TM$i") { throw 'Volumen incorrecto.' }
+            if ($volume.TotalSize -gt 128MB -or $volume.VolumeLabel -ne "TM$i" -or
+                [IO.File]::ReadAllText("$($units[$i])\texmates.slot") -cne "$id-$i") { throw 'Volumen incorrecto.' }
         }
         $config = @{
             root = $Drive; units = $units; sids = $Profiles.Sid
+            session = $id; profiles = $Profiles.ProfileName
             pwsh = "$PSHOME\pwsh.exe"
         } | ConvertTo-Json -Compress
         $old = $env:TEXMATES_WINDOWS_LAB
         try {
             $env:TEXMATES_WINDOWS_LAB = $config
-            & node "$PSScriptRoot\editor-windows.mjs" $EditorLocal
+            if ($EditorLocal -eq 'Estabilidad') {
+                & node "$PSScriptRoot\estabilidad-windows.mjs"
+            } else {
+                & node "$PSScriptRoot\editor-windows.mjs" $EditorLocal
+            }
             if ($LASTEXITCODE) { throw 'Falló el ensayo del editor local.' }
         } finally {
             $env:TEXMATES_WINDOWS_LAB = $old

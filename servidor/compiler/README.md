@@ -97,6 +97,10 @@ Valida el ejemplo universitario y los informes con PNG y JPEG. La opción
 `-ProbarFiguraPdf` agrega una prueba de diagnóstico: incluir otro PDF puede
 interrumpir pdfLaTeX con `C0000005` en Windows. El servidor solo admite
 imágenes PNG y JPEG. El laboratorio no modifica el motor de producción.
+Con pdfTeX 1.40.29 para Windows el error se reprodujo también fuera del
+contenedor con figuras sintéticas. Cambiar la compresión de objetos o
+generar la figura como PDF 1.4 no lo resolvió. No reintentar automáticamente
+un cierre inesperado ni habilitar subidas de PDF a partir de esta prueba.
 
 ### Paquetes adicionales en Windows
 
@@ -244,8 +248,8 @@ de espacio, compila dos informes y vuelve a detener el servicio. Sin
 esta prueba de la carga del ejemplo universitario.
 
 Es un prototipo: presupone letras de unidad estables durante el ensayo.
-Queda pendiente validar cambios de letras, reinicios, cierre inesperado
-del host y Windows Home antes de integrarlo al instalador.
+Queda pendiente validar cambios de letras, reinicios de Windows, cierre
+del lanzador completo y Windows Home antes de integrarlo al instalador.
 
 ### Editor local con el compilador de Windows
 
@@ -276,8 +280,37 @@ El motor acepta únicamente el origen local del laboratorio, con directorio
 de datos separado y sin clave SSH. La cola normal entrega una copia de cada
 versión. Cada trabajo usa una carpeta nueva, y al terminar se borra antes de
 devolver el disco a la cola. LaTeX y BibTeX se ejecutan en AppContainer.
-Los perfiles se reutilizan por disco durante la sesión; no se comprobó el
-aislamiento de datos residuales en otras ubicaciones de esos perfiles.
+Cada disco tiene su propio SID y una marca de sesión protegida en la raíz.
+El host valida esa marca antes de preparar un trabajo y antes de eliminarlo.
+El lanzador comprueba la correspondencia entre nombre de perfil y SID,
+elimina y recrea el perfil de AppContainer antes y después de cada trabajo.
+El motor recibe permisos de modificación solo dentro de las subcarpetas.
+Un bloqueo exclusivo por disco impide que la recuperación borre un trabajo
+que aún está ejecutando el lanzador. Si quedó una carpeta de una ejecución
+interrumpida, se recupera el espacio antes de copiar otro proyecto. Ante una
+marca incorrecta, un enlace en la raíz de trabajo o un nombre inesperado,
+se rechaza el trabajo.
+
+### Estabilidad y recuperación en Windows
+
+```powershell
+.\servidor\compiler\probar-windows.ps1 -TexLive D:\texlive -EditorLocal Estabilidad
+```
+
+Este ensayo requiere el build del servidor y los mismos permisos temporales
+que `-EditorLocal Chrome`. Usa documentos sintéticos sin red ni caché de PDF.
+Interrumpe únicamente el proceso Node hijo del ensayo durante la compilación,
+espera que el lanzador libere el disco y llena el volumen abandonado hasta
+recibir `ENOSPC`. Comprueba que no sobrevivan marcas en ambos perfiles y
+ejecuta 60 pares de trabajos. Cada PDF debe generarse con su propia marca
+en el log y las dos carpetas de trabajo deben quedar vacías tras cada par.
+
+Los tiempos de CPU y el pico de memoria corresponden a los procesos de TeX
+y sus Job Objects. El RSS de Node se muestrea al terminar cada par. El cambio
+de espacio en los volúmenes incluye metadatos NTFS. La prueba no equivale a
+un corte eléctrico, a un ensayo de varias horas ni a una auditoría completa
+de los permisos del sistema. La cuota del VHDX no cubre el perfil de Windows
+mientras el proceso está activo.
 
 ### Paquetes bajo demanda en el editor de Windows
 

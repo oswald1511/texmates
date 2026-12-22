@@ -4,7 +4,8 @@ param(
     [Parameter(Mandatory)][ValidateSet('crear','retirar')][string]$Action,
     [Parameter(Mandatory)][ValidatePattern('^S-1-5-21-[0-9-]+$')][string]$Owner,
     [Parameter(Mandatory)][ValidatePattern('^S-1-15-2-[0-9-]+$')][string[]]$Profiles,
-    [switch]$Servicio
+    [switch]$Servicio,
+    [switch]$Editor
 )
 $ErrorActionPreference = 'Stop'
 Import-Module "$PSHOME\Modules\Storage\Storage.psd1"
@@ -82,11 +83,23 @@ try {
         $unit = "$($volume.DriveLetter):"
         if ($unit -notmatch '^[D-Z]:$' -or $volume.Size -gt 128MB) { throw 'Volumen inesperado.' }
         $sid = $Profiles[$i]
+        if ($Servicio) {
+            "$Id-$i" | Set-Content -LiteralPath "$unit\texmates.slot" -Encoding Ascii -NoNewline
+            & $acl "$unit\texmates.slot" /inheritance:r /grant:r "*${Owner}:R" '*S-1-5-18:F' '*S-1-5-32-544:F' | Out-Null
+            if ($LASTEXITCODE) { throw 'Falló la identificación del volumen.' }
+        }
         & $acl "$unit\" /grant "*${sid}:RX" | Out-Null
         if ($LASTEXITCODE) { throw 'Falló el acceso al volumen.' }
         New-Item -ItemType Directory "$unit\job" | Out-Null
         & $acl "$unit\job" /inheritance:r /grant:r "*${Owner}:(OI)(CI)F" '*S-1-5-18:(OI)(CI)F' "*${sid}:(OI)(CI)M" | Out-Null
         if ($LASTEXITCODE) { throw 'Falló el permiso de trabajo.' }
+        if ($Editor) {
+            # El motor solo recibe modificación en los hijos creados por el host.
+            & $acl "$unit\job" /grant:r "*${sid}:RX" | Out-Null
+            if ($LASTEXITCODE) { throw 'Falló la restricción de la raíz de trabajo.' }
+            & $acl "$unit\job" /grant "*${sid}:(OI)(CI)(IO)M" | Out-Null
+            if ($LASTEXITCODE) { throw 'Falló la herencia para las compilaciones.' }
+        }
         & $acl "$unit\job" /setintegritylevel '(OI)(CI)L' | Out-Null
         if ($LASTEXITCODE) { throw 'Falló el nivel de integridad.' }
         "$unit,$initial" | Add-Content -LiteralPath "$lab\unidades.txt" -Encoding Ascii
