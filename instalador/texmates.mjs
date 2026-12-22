@@ -48,10 +48,28 @@ function status(...args) {
   return JSON.parse(result.stdout)
 }
 
+async function wakeDesktop(state, read, launch, wait) {
+  if (state.BackendState !== 'NoState') return state
+  console.log('[..] Esperando que se inicie Tailscale…')
+  launch()
+  for (let i = 0; i < 15; i++) {
+    await wait(1000)
+    state = read()
+    if (state.BackendState !== 'NoState') return state
+  }
+  throw new Error('Tailscale sigue sin iniciar. Abrilo desde Inicio y volvé a intentar.')
+}
+
 async function connect() {
   await installTailscale()
   ok('Tailscale instalado')
-  let state = status()
+  let state = await wakeDesktop(status(), status, () => {
+    const desktop = join(process.env.ProgramFiles, 'Tailscale', 'tailscale-ipn.exe')
+    if (!existsSync(desktop)) return
+    spawn(desktop, [], { stdio: 'ignore' }).on('error', () => {
+      console.log('[..] Abrí Tailscale desde Inicio.')
+    }).unref()
+  }, delay)
   if (state.BackendState !== 'Running') {
     console.log('[..] Iniciá sesión en Tailscale. Abrí el enlace que aparece abajo si no se abre el navegador.')
     const result = spawnSync(cli, ['up'], { stdio: 'inherit' })
