@@ -3,16 +3,27 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{32}$')][string]$Id,
     [Parameter(Mandatory)][ValidateSet('crear','retirar')][string]$Action,
     [Parameter(Mandatory)][ValidatePattern('^S-1-5-21-[0-9-]+$')][string]$Owner,
-    [Parameter(Mandatory)][ValidatePattern('^S-1-15-2-[0-9-]+$')][string[]]$Profiles
+    [Parameter(Mandatory)][ValidatePattern('^S-1-15-2-[0-9-]+$')][string[]]$Profiles,
+    [switch]$Servicio
 )
 $ErrorActionPreference = 'Stop'
 Import-Module "$PSHOME\Modules\Storage\Storage.psd1"
 if (Get-Module Hyper-V) { throw 'El ensayo requiere una sesión sin el módulo Hyper-V.' }
 $lab = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) "TexmatesLab-$Id"
 $acl = "$env:SystemRoot\System32\icacls.exe"
+$sc = "$env:SystemRoot\System32\sc.exe"
+$name = "TexmatesLab-$Id"
+$binary = "`"$lab\DiskService.exe`""
 if ($Action -eq 'retirar') {
     if (!(Test-Path -LiteralPath $lab)) { return }
     if ((Get-Item -LiteralPath $lab).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Ruta inválida.' }
+    if ($Servicio -and (Get-Service -Name $name -ErrorAction SilentlyContinue)) {
+        $key = "HKLM:\SYSTEM\CurrentControlSet\Services\$name"
+        if ((Get-ItemProperty -LiteralPath $key).ImagePath -ne $binary) { throw 'Servicio inesperado.' }
+        Stop-Service -Name $name
+        & $sc delete $name | Out-Null
+        if ($LASTEXITCODE) { throw 'No se pudo retirar el servicio.' }
+    }
     $sizes = @()
     foreach ($i in 0,1) {
         $path = "$lab\slot$i.vhdx"
@@ -24,7 +35,7 @@ if ($Action -eq 'retirar') {
         $sizes += (Get-Item -LiteralPath $path).Length
         Remove-Item -LiteralPath $path
     }
-    foreach ($file in 'unidades.txt','error.txt','crear.txt') {
+    foreach ($file in 'unidades.txt','error.txt','crear.txt','DiskService.exe','DiskService.cs','slot0.sddl','slot1.sddl','service-error.txt') {
         if (Test-Path -LiteralPath "$lab\$file") { Remove-Item -LiteralPath "$lab\$file" }
     }
     [IO.Directory]::Delete($lab)
@@ -79,6 +90,29 @@ try {
         & $acl "$unit\job" /setintegritylevel '(OI)(CI)L' | Out-Null
         if ($LASTEXITCODE) { throw 'Falló el nivel de integridad.' }
         "$unit,$initial" | Add-Content -LiteralPath "$lab\unidades.txt" -Encoding Ascii
+        if ($Servicio) {
+            "D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGWGXSD;;;$Owner)(A;;GRGWGX;;;$sid)" |
+                Set-Content -LiteralPath "$lab\slot$i.sddl" -Encoding Ascii
+        }
+    }
+    if ($Servicio) {
+        # Mantener ambas letras ocupadas hasta que Windows haya asignado las dos.
+        foreach ($i in 0,1) {
+            Dismount-DiskImage -ImagePath "$lab\slot$i.vhdx" | Out-Null
+        }
+        $source = @'
+__DISK_SERVICE_SOURCE__
+'@
+        $source | Set-Content -LiteralPath "$lab\DiskService.cs" -Encoding UTF8
+        Push-Location -LiteralPath $lab
+        try {
+            & "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /noconfig /platform:x64 /r:System.dll /r:System.ServiceProcess.dll /out:DiskService.exe DiskService.cs
+            if ($LASTEXITCODE) { throw 'No se pudo compilar el servicio.' }
+        } finally { Pop-Location }
+        New-Service -Name $name -BinaryPathName $binary -StartupType Manual | Out-Null
+        # Solo consultar el estado, iniciar y detener. Sin cambio de configuración.
+        & $sc sdset $name "D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;LCRPWP;;;$Owner)" | Out-Null
+        if ($LASTEXITCODE) { throw 'No se pudieron restringir los controles del servicio.' }
     }
     if (Get-Module Hyper-V) { throw 'Se cargó el módulo Hyper-V durante la prueba.' }
 } catch {

@@ -194,9 +194,31 @@ El ensayo se verificó en Windows 11 Pro con Hyper-V instalado, sin cargar
 su módulo de PowerShell. Falta repetirlo en Windows Home. Los archivos VHDX
 llenos llegaron a 132 MiB cada uno, incluidos los metadatos.
 
+### Servicio temporal de inicio manual
+
+```powershell
+.\servidor\compiler\probar-windows.ps1 -TexLive D:\texlive -ProbarServicio -ProbarRecursos -Repeticiones 1
+```
+
+Esta variante de `-ProbarDiscos` instala un servicio temporal `TexmatesLab-<id>`
+como LocalSystem. Ejecutar únicamente desde una copia de confianza: la primera
+elevación compila `DiskService.cs` y registra el ejecutable en Program Files.
+La segunda detiene y elimina el servicio y los discos. Si se cancela esta
+última autorización, puede quedar instalado el servicio del ensayo.
+
 El [montaje de VHDX](https://learn.microsoft.com/windows/win32/api/virtdisk/nf-virtdisk-attachvirtualdisk)
-requiere privilegios de administración de volúmenes. Para pedir elevación
-solo durante la instalación habría que delegar los montajes posteriores
-a un componente privilegiado de alcance limitado. El servidor, el compilador
-y los documentos deben permanecer fuera de ese componente. No se configuró
-ningún inicio automático en este ensayo.
+requiere privilegios de administración de volúmenes. El servicio abre solo
+`slot0.vhdx` y `slot1.vhdx` junto a su ejecutable y rechaza argumentos al
+iniciar. El usuario del ensayo recibe permisos de consulta de estado,
+inicio y detención. El servicio no ejecuta LaTeX. Al detenerlo cierra los
+dos identificadores de montaje sin solicitar persistencia.
+
+Se prueban dos ciclos desde una sesión sin elevar. El primero comprueba
+el cierre en reposo. El segundo llena los discos, comprueba la recuperación
+de espacio, compila dos informes y vuelve a detener el servicio. Sin
+`-ProbarPaquetes` se genera la figura con un documento mínimo para separar
+esta prueba de la carga del ejemplo universitario.
+
+Es un prototipo: presupone letras de unidad estables durante el ensayo.
+Queda pendiente validar cambios de letras, reinicios, cierre inesperado
+del host y Windows Home antes de integrarlo al instalador.

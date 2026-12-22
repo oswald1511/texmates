@@ -19,6 +19,14 @@ static class ResourceProbe {
     }
 
     static int Main(string[] args) {
+        try { return Run(args); }
+        catch (Exception e) {
+            Console.Error.WriteLine(e.ToString());
+            return 22;
+        }
+    }
+
+    static int Run(string[] args) {
         switch (args[0]) {
             case "Network":
                 try {

@@ -8,9 +8,11 @@ param(
     [switch]$ProbarRecuperacionLocal,
     [switch]$ProbarAislamiento,
     [switch]$ProbarRecursos,
-    [switch]$ProbarDiscos
+    [switch]$ProbarDiscos,
+    [switch]$ProbarServicio
 )
 $ErrorActionPreference = 'Stop'
+if ($ProbarServicio) { $ProbarDiscos = $true }
 if ($ProbarRecursos -or $ProbarDiscos) { $ProbarAislamiento = $true }
 if (!$IsWindows -or ![Environment]::Is64BitProcess) { throw 'Requiere PowerShell 7 en Windows x64.' }
 $source = (Resolve-Path -LiteralPath $TexLive).ProviderPath
@@ -122,7 +124,13 @@ try {
                 Assert-EngineAccess "$root\tex\texmf-dist\tex\latex\enumitem\enumitem.sty"
             }
         }
-        Copy-Item "$PSScriptRoot\universidad.tex" "$job\main.tex"
+        if ($ProbarServicio -and !$ProbarPaquetes) {
+            # La prueba del servicio solo necesita una figura para los informes.
+            '\documentclass{article}\begin{document}Texmates $E=mc^2$\end{document}' |
+                Set-Content "$job\main.tex"
+        } else {
+            Copy-Item "$PSScriptRoot\universidad.tex" "$job\main.tex"
+        }
         Compile $job 2 1
         Copy-Item "$job\main.pdf" "$job\base.pdf"
         & "$source\bin\windows\pdftoppm.exe" -singlefile -png "$job\base.pdf" "$job\base"
@@ -138,7 +146,7 @@ try {
                 if ($LASTEXITCODE) { throw 'No se pudo preparar la prueba de recursos.' }
             }
             if ($ProbarDiscos) {
-                & "$PSScriptRoot\..\test\discos-windows.ps1" -Drive $drive -Profiles $profiles[0,1] -Bin "$source\bin\windows"
+                & "$PSScriptRoot\..\test\discos-windows.ps1" -Drive $drive -Profiles $profiles[0,1] -Bin "$source\bin\windows" -Servicio:$ProbarServicio
             }
             & "$PSScriptRoot\..\test\aislamiento-windows.ps1" -Root $root -Drive $drive -Bin "$source\bin\windows" -Profiles $profiles -CommonMs $setup.ElapsedMilliseconds -Resources:$ProbarRecursos
         }
