@@ -6,15 +6,16 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^S-1-15-2-[0-9-]+$')][string[]]$Profiles,
     [switch]$Servicio,
     [switch]$Editor,
-    [switch]$Recuperar
+    [switch]$Recuperar,
+    [switch]$Instalado
 )
 $ErrorActionPreference = 'Stop'
 Import-Module "$PSHOME\Modules\Storage\Storage.psd1"
 if (Get-Module Hyper-V) { throw 'El ensayo requiere una sesión sin el módulo Hyper-V.' }
-$lab = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) "TexmatesLab-$Id"
+$name = if ($Instalado) { "TexmatesNative-$Id" } else { "TexmatesLab-$Id" }
+$lab = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) $name
 $acl = "$env:SystemRoot\System32\icacls.exe"
 $sc = "$env:SystemRoot\System32\sc.exe"
-$name = "TexmatesLab-$Id"
 $binary = "`"$lab\DiskService.exe`""
 if ($Action -eq 'retirar') {
     if (!(Test-Path -LiteralPath $lab)) { return }
@@ -57,7 +58,7 @@ if ($Action -eq 'retirar') {
         if (Test-Path -LiteralPath "$lab\$file") { Remove-Item -LiteralPath "$lab\$file" }
     }
     [IO.Directory]::Delete($lab)
-    if ($sizes.Count -eq 2 -and !$Recuperar) {
+    if ($sizes.Count -eq 2 -and !$Recuperar -and !$Instalado) {
         # Crear un archivo nuevo y exclusivo, nunca sobrescribir archivos del usuario.
         $report = Join-Path ([IO.Path]::GetTempPath()) "TexmatesLab-$Id.sizes"
         $stream = [IO.File]::Open($report, 'CreateNew', 'Write')
@@ -130,6 +131,9 @@ try {
         foreach ($i in 0,1) {
             Dismount-DiskImage -ImagePath "$lab\slot$i.vhdx" | Out-Null
         }
+        if ($Instalado) {
+            Copy-Item -LiteralPath "$PSScriptRoot\DiskService.exe" -Destination "$lab\DiskService.exe"
+        } else {
         $source = @'
 __DISK_SERVICE_SOURCE__
 '@
@@ -139,6 +143,7 @@ __DISK_SERVICE_SOURCE__
             & "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /noconfig /platform:x64 /r:System.dll /r:System.ServiceProcess.dll /out:DiskService.exe DiskService.cs
             if ($LASTEXITCODE) { throw 'No se pudo compilar el servicio.' }
         } finally { Pop-Location }
+        }
         New-Service -Name $name -BinaryPathName $binary -StartupType Manual | Out-Null
         # Solo consultar el estado, iniciar y detener. Sin cambio de configuración.
         & $sc sdset $name "D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;LCRPWP;;;$Owner)" | Out-Null

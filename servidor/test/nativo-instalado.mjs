@@ -5,7 +5,7 @@ import { once } from 'node:events'
 import { join } from 'node:path'
 import { verify } from './editor-chrome.mjs'
 
-const dir = join(process.env.LOCALAPPDATA, 'Programs', 'TexmatesNativeTest')
+const dir = join(process.env.ProgramFiles, 'TexmatesNativeTest')
 const base = 'http://127.0.0.1:4193'
 let child
 let offline = false
@@ -34,5 +34,12 @@ async function start() {
 }
 try {
   await start()
-  await verify(base,async () => { offline = true; await start() },true)
+  await verify(base,async () => {
+    const done = once(child,'exit')
+    assert.ok(child.kill())
+    await done
+    child = undefined
+    offline = true
+    await start()
+  },true)
 } finally { await stop() }

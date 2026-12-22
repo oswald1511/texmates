@@ -65,6 +65,12 @@ public class Native : IDisposable {
   IntPtr sid;
   public string Sid {get{return new SecurityIdentifier(sid).Value;}}
   public string ProfileName { get { return name; } }
+  public static string ProfileSid(string profile){
+    IntPtr value;
+    Marshal.ThrowExceptionForHR(DeriveAppContainerSidFromAppContainerName(profile,out value));
+    try { return new SecurityIdentifier(value).Value; }
+    finally { FreeSid(value); }
+  }
   public Native(){Marshal.ThrowExceptionForHR(CreateAppContainerProfile(name,name,name,IntPtr.Zero,0,out sid));}
   // El dueño de la sesión conserva el SID asignado en las ACL del disco.
   // El almacenamiento privado del perfil se descarta entre trabajos.

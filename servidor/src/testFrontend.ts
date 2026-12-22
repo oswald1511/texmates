@@ -98,10 +98,12 @@ export async function createTestFrontend(directory: string, hasSession: (request
   await indexAssets(directory, assets)
   const index = assets.get('/index.html')
   if (!index) throw new Error('Falta el cliente de prueba compilado. Ejecutá .\\iniciar.ps1 -Prueba.')
-  if (!(process.env.TEXMATES_WINDOWS_LAB && process.env.TEXMATES_NATIVE_TEST === '1')) await prepareBusyTex(assets)
-  await Promise.all([...assets.entries()]
-    .filter(([url, asset]) => url.startsWith('/assets/') && asset.size > 32_768 && /\.(m?js|wasm)$/.test(url))
-    .map(([, asset]) => compress(asset)))
+  if (!(process.env.TEXMATES_WINDOWS_LAB && process.env.TEXMATES_NATIVE_TEST === '1')) {
+    await prepareBusyTex(assets)
+    await Promise.all([...assets.entries()]
+      .filter(([url, asset]) => url.startsWith('/assets/') && asset.size > 32_768 && /\.(m?js|wasm)$/.test(url))
+      .map(([, asset]) => compress(asset)))
+  }
 
   return async (request: IncomingMessage, response: ServerResponse) => {
     if (request.method !== 'GET' && request.method !== 'HEAD') return false

@@ -26,7 +26,8 @@ Copy-Item "$env:ProgramFiles\Git\LICENSE.txt" "$motor\verify\LICENSE.txt"
 & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:library /codepage:65001 "/out:$motor\worker.dll" "$PSScriptRoot\..\servidor\compiler\AppContainerLab.cs"
 if ($LASTEXITCODE) { throw 'No se pudo compilar el lanzador.' }
 Copy-Item "$PSScriptRoot\..\servidor\compiler\editor-pass.ps1" $compiler
-$helper = Get-Content "$PSScriptRoot\..\servidor\test\discos-admin.ps1" -Raw -Encoding UTF8
-$helper.Replace('TexmatesLab-','TexmatesNative-') | Set-Content "$Stage\discos-admin.ps1" -Encoding utf8
-Copy-Item "$PSScriptRoot\..\servidor\test\DiskService.cs" $Stage
+$admin = New-Item -ItemType Directory "$Stage\admin"
+& "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /noconfig /platform:x64 /codepage:65001 /r:System.dll /r:System.ServiceProcess.dll "/out:$admin\DiskService.exe" "$PSScriptRoot\..\servidor\test\DiskService.cs"
+if ($LASTEXITCODE) { throw 'No se pudo compilar el servicio.' }
+Copy-Item "$PSScriptRoot\..\servidor\test\discos-admin.ps1","$PSScriptRoot\servicio.ps1" $admin.FullName
 Copy-Item "$PSScriptRoot\nativo.ps1","$PSScriptRoot\nativo.mjs" $Stage

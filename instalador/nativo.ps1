@@ -1,37 +1,14 @@
-# Windows PowerShell 5.1 x64. Solo el auxiliar de discos solicita elevacion.
-param([Parameter(Mandatory)][ValidateSet('iniciar','detener','retirar')][string]$Accion)
+# Windows PowerShell 5.1 x64. Siempre sin elevacion.
+param([Parameter(Mandatory)][ValidateSet('iniciar','detener')][string]$Accion)
 $ErrorActionPreference = 'Stop'
-$root = "$PSScriptRoot\motor"
-$file = "$PSScriptRoot\laboratorio.json"
+$file = "$PSScriptRoot\admin\laboratorio.json"
 $owner = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $subst = "$env:SystemRoot\System32\subst.exe"
 $acl = "$env:SystemRoot\System32\icacls.exe"
 if (![Environment]::Is64BitProcess -or ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     throw 'Ejecutar con usuario normal en Windows x64.'
 }
-Add-Type -LiteralPath "$root\worker.dll"
-function Admin($action) {
-    $source = Get-Content "$PSScriptRoot\DiskService.cs" -Raw -Encoding UTF8
-    $helper = (Get-Content "$PSScriptRoot\discos-admin.ps1" -Raw -Encoding UTF8).Replace('__DISK_SERVICE_SOURCE__',$source)
-    $argsText = "-Id '$id' -Owner '$owner' -Profiles @('$($cfg.sids[0])','$($cfg.sids[1])') -Servicio -Editor"
-    $code = "& {`n$helper`n} $argsText -Action $action"
-    if ($action -eq 'retirar') { $code += ' -Recuperar' }
-    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($code))
-    $p = Start-Process "$PSHOME\powershell.exe" -Verb RunAs -ArgumentList "-NoProfile -NonInteractive -EncodedCommand $encoded" -PassThru -Wait
-    if ($p.ExitCode) { throw "Fallo al $action el servicio." }
-}
-if (!(Test-Path -LiteralPath $file)) {
-    if ($Accion -ne 'iniciar') { return }
-    $workers = @()
-    try {
-        foreach ($i in 0,1) { $workers += [Texmates.Lab.Native]::new() }
-        $cfg = @{session=[guid]::NewGuid().ToString('N');sids=$workers.Sid;profiles=$workers.ProfileName;owner=$owner}
-        $cfg | ConvertTo-Json -Compress | Set-Content $file -Encoding ascii
-    } catch {
-        foreach ($worker in $workers) { $worker.Dispose() }
-        throw
-    }
-}
+Add-Type -LiteralPath "$PSScriptRoot\motor\worker.dll"
 $cfg = Get-Content $file -Raw | ConvertFrom-Json
 $id = $cfg.session
 if ($id -isnot [string] -or $id -cnotmatch '^[a-f0-9]{32}\z' -or $cfg.owner -ne $owner -or
@@ -39,6 +16,7 @@ if ($id -isnot [string] -or $id -cnotmatch '^[a-f0-9]{32}\z' -or $cfg.owner -ne 
     ($cfg.sids -join ',') -notmatch '^S-1-15-2-[0-9-]+,S-1-15-2-[0-9-]+\z' -or
     $cfg.profiles.Count -ne 2) { throw 'Identidad incorrecta.' }
 $name = "TexmatesNative-$id"
+$root = Join-Path $env:LOCALAPPDATA "TexmatesNativeTest\motor-$id"
 $lab = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) $name
 function Unmap {
     foreach ($line in (& $subst)) {
@@ -49,6 +27,21 @@ function Unmap {
     }
 }
 function StopDisks {
+    # El proceso anterior pudo salir mientras un lanzador seguia compilando.
+    $deadline = [DateTime]::UtcNow.AddSeconds(80)
+    foreach ($i in 0,1) {
+        $lock = "$root\$id-$i.lock"
+        while ([IO.File]::Exists($lock)) {
+            try {
+                $lease = [IO.File]::Open($lock,'Open','Read','None')
+                $lease.Dispose()
+                break
+            } catch [IO.IOException] {
+                if ([DateTime]::UtcNow -ge $deadline) { throw }
+                Start-Sleep -Milliseconds 100
+            }
+        }
+    }
     if (Get-Service $name -ErrorAction SilentlyContinue) {
         $settings = Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Services\$name"
         if ($settings.Start -ne 3 -or $settings.ImagePath -ne "`"$lab\DiskService.exe`"") { throw 'Servicio incorrecto.' }
@@ -62,27 +55,30 @@ function StopDisks {
     }
     Unmap
 }
-StopDisks
-if ($Accion -eq 'detener') { return }
-if ($Accion -eq 'retirar') {
-    if (Test-Path $lab) { Admin retirar }
+function Clean {
+    if (Test-Path -LiteralPath $root) {
+        if (((Get-Item -LiteralPath $root).Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+            (Get-ChildItem -LiteralPath $root -Recurse -Force -Attributes ReparsePoint)) { throw 'Enlace inesperado.' }
+        [IO.Directory]::Delete($root,$true)
+    }
     foreach ($i in 0,1) {
         $worker = [Texmates.Lab.Native]::new($cfg.sids[$i])
         try { $worker.RemoveProfile($cfg.profiles[$i]) } finally { $worker.Dispose() }
     }
-    Remove-Item -LiteralPath $file
-    return
 }
-if (!(Test-Path $lab)) {
+StopDisks
+Clean
+if ($Accion -eq 'detener') { return }
+try {
+    New-Item -ItemType Directory -Path "$root\tex" -Force | Out-Null
     foreach ($sid in $cfg.sids) {
         & $acl $root /grant "*${sid}:RX" | Out-Null
         if ($LASTEXITCODE) { throw 'Acceso al motor.' }
         & $acl "$root\tex" /grant "*${sid}:(OI)(CI)RX" | Out-Null
         if ($LASTEXITCODE) { throw 'Acceso a TeX.' }
     }
-    Admin crear
-}
-try {
+    & "$env:SystemRoot\System32\robocopy.exe" "$PSScriptRoot\motor" $root /E /COPY:DAT /XJ /MT:8 /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
+    if ($LASTEXITCODE -ge 8) { throw 'No se pudo preparar el motor.' }
     $settings = Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Services\$name"
     if ($settings.Start -ne 3 -or $settings.ImagePath -ne "`"$lab\DiskService.exe`"") { throw 'Servicio incorrecto.' }
     $svc = New-Object System.ServiceProcess.ServiceController $name
@@ -111,4 +107,4 @@ try {
         }
     }
     throw 'No hay letra para el motor.'
-} catch { StopDisks; throw }
+} catch { StopDisks; Clean; throw }

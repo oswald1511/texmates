@@ -404,18 +404,28 @@ genera a partir de herramientas locales de confianza. Antes de distribuirlo
 hay que revisar las licencias, las obligaciones sobre código fuente, las
 versiones de las dependencias y la firma de los binarios.
 
-El panel abre `http://127.0.0.1:4193` sin Funnel. El primer inicio solicita
-elevación para crear dos VHDX de 128 MiB y un servicio manual `TexmatesNative-…`.
-Los siguientes inicios reutilizan el servicio, identifican los discos por
-etiqueta y marca y usan Windows PowerShell de 64 bits. El equipo debe permitir
-ejecutar scripts locales. No se modifican directivas de ejecución. Al detener
-se desmontan los discos; tras un cierre abrupto se intenta detener el servicio
-anterior antes de montarlos. Los trabajos abandonados se limpian al volver a
-usar cada disco. Para desinstalar, salir del panel y autorizar el retiro. Los
-proyectos y la caché se conservan en `%LOCALAPPDATA%\TexmatesNativeTest`.
+El instalador x64 requiere autorización administrativa para instalar en
+`Program Files\TexmatesNativeTest`, registrar el servicio manual precompilado
+`TexmatesNative-…` y crear dos VHDX de 128 MiB. Requiere una sesión de escritorio
+con Explorer y una única identidad interactiva identificable. El instalador
+registra el resultado del auxiliar; el código 42 significa que falló la
+preparación del servicio. Desinstalar antes de repetir la instalación.
+
+El panel abre `http://127.0.0.1:4193` sin Funnel ni elevación. Usa Windows
+PowerShell de 64 bits sin cambiar directivas de ejecución. La cuenta interactiva
+puede consultar, iniciar y detener el servicio. Cada inicio copia el motor
+en `%LOCALAPPDATA%\TexmatesNativeTest\motor-<id>` para expandir paquetes
+sin escribir en la instalación. Esto requiere tiempo y espacio adicionales.
+Al detener se desmontan los discos y se retiran los perfiles y la copia.
+Tras una interrupción, el siguiente inicio espera la liberación de los bloqueos
+de compilación, detiene el servicio anterior y vuelve a montar los discos.
+Los trabajos abandonados se limpian al volver a usar cada disco.
+Para desinstalar, salir del panel y autorizar el retiro. Los proyectos y
+la caché se conservan en `%LOCALAPPDATA%\TexmatesNativeTest`.
 
 Con la edición instalada y el panel cerrado, `node servidor/test/nativo-instalado.mjs`
-ejecuta el flujo de Chrome con datos de prueba, solicita `cancel` y reinicia
+ejecuta el flujo de Chrome con datos de prueba, solicita `cancel`, termina
+abruptamente el proceso Node de prueba entre trabajos y vuelve a abrirlo
 con el descargador desactivado. La prueba usa solo System32 en PATH para el
 servidor instalado. El navegador de prueba se controla desde el repositorio.
 

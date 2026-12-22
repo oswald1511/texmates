@@ -1,6 +1,5 @@
 import { execFile } from 'node:child_process'
 import { once } from 'node:events'
-import { rm } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -16,18 +15,13 @@ try {
   lock.listen('\\\\.\\pipe\\TexmatesNativeTest-4193')
   await once(lock,'listening')
   owns = true
-  if (process.argv[2] === 'retirar') {
-    await control('retirar')
-    // Solo contiene la expansión descartable de los paquetes del laboratorio.
-    // Los archivos de descarga verificados y los proyectos viven fuera de la app.
-    await rm(join(dir,'motor','tex','texmf-local'),{recursive:true,force:true})
-  } else {
+  {
     const closed = new Promise(resolve => {
       process.stdin.once('end',resolve)
       process.once('SIGINT',resolve)
       process.stdin.resume()
     })
-    console.log('[..] Preparando discos. En el primer inicio aceptá el permiso de Windows.')
+    console.log('[..] Preparando el motor y los discos de trabajo.')
     const { stdout } = await control('iniciar')
     try {
       Object.assign(process.env, {
