@@ -264,5 +264,29 @@ versión. Cada trabajo usa una carpeta nueva, y al terminar se borra antes de
 devolver el disco a la cola. LaTeX y BibTeX se ejecutan en AppContainer.
 Los perfiles se reutilizan por disco durante la sesión; no se comprobó el
 aislamiento de datos residuales en otras ubicaciones de esos perfiles.
-Los paquetes tienen que estar instalados de antemano. El ensayo del editor
-no instala paquetes solicitados por el documento.
+
+### Paquetes bajo demanda en el editor de Windows
+
+Preparar primero el perfil `universidad` (incluye las fuentes CM Super).
+El laboratorio requiere `curl.exe` y `tar.exe` de Windows y `gpgv.exe`
+de Git para Windows en Program Files. Al pulsar Compilar PDF se revisan
+las clases y paquetes declarados y los archivos locales. Si hace falta,
+se obtiene el índice de TeX Live del espejo CTAN de Illinois (unos 18 MB
+de metadatos iniciales, aparte del presupuesto de paquetes). Se verifica
+la firma con el llavero de la instalación y la edición de TeX Live.
+
+El límite automático es 100 000 000 bytes de paquetes comprimidos por
+compilación, incluidas las dependencias y hasta cuatro reintentos por
+archivos faltantes. Cada lote adicional que supere el límite requiere un
+Sí en Windows en la máquina anfitriona. Sin respuesta en 120 segundos
+se cancela. El progreso se muestra en la consola del host.
+
+`%LOCALAPPDATA%\Texmates\texlive-cache` conserva el índice y los archivos
+comprimidos. Se comprueba SHA-512 antes de usarlos. La copia temporal de
+TeX Live recibe los archivos en `texmf-local`. El editor no ejecuta las
+acciones de instalación del catálogo. Se excluyen paquetes con esas acciones,
+binarios y proveedores ambiguos. No hay resolución general de mapas de
+fuentes. Si cambia el repositorio y falla la verificación de una descarga,
+cerrar el laboratorio y renovar el índice retirando los tres archivos
+`texlive.tlpdb*` de esa caché. El límite por compilación no limita el
+espacio total de la caché. Mantener esta prueba fuera de Internet.

@@ -3,6 +3,36 @@ import test from 'node:test'
 import { createHash } from 'node:crypto'
 import { createCompiler } from '../dist/remoteLatex.js'
 import { validWindowsPaths, createWindowsLab } from '../dist/windowsLab.js'
+import { budget, catalog, requests } from '../dist/texCatalog.js'
+
+test('los reintentos comparten 100 MB y solo el host puede ampliar el límite', async () => {
+  const prompts = []
+  const reserve = budget(async bytes => { prompts.push(bytes); return bytes === 100000001 })
+  const pack = size => ({ name:'ejemplo', size })
+  await reserve([pack(70000000),pack(30000000)])
+  assert.deepEqual(prompts,[])
+  await reserve([pack(1)])
+  await assert.rejects(reserve([pack(2)]),/cancelada/)
+  assert.deepEqual(prompts,[100000001,100000003])
+})
+
+test('el catálogo excluye ejecutables, scripts de instalación y proveedores ambiguos', () => {
+  const entry = (name, file, extra = '') => `name ${name}
+category Package
+relocated 1
+containersize 50
+containerchecksum ${'a'.repeat(128)}
+${extra}depend base
+runfiles size=1
+ RELOC/tex/latex/${name}/${file}`
+  const db = catalog([entry('uno','a.sty'),entry('dos','a.sty'),entry('tres','b.sty'),
+    entry('cuatro','bin.exe'),entry('cinco','c.sty','execute addMap algo.map\n')].join('\n\n'))
+  assert.equal(db.packs.size,3)
+  assert.equal(db.owners.get('a.sty'),null)
+  assert.deepEqual(db.packs.get('tres').deps,['base'])
+  assert.deepEqual([...requests({'main.tex':'\\documentclass{article}\n% \\usepackage{ignorar}\n\\usepackage[x]{uno, dos}',
+    'uno.sty':'\\RequirePackage{tres}'})],['article.cls','dos.sty','tres.sty'])
+})
 
 test('el laboratorio rechaza nombres ambiguos de Windows y orígenes públicos', () => {
   assert.ok(validWindowsPaths(['main.tex', 'capítulo 1/parte.tex', 'img/a.png']))

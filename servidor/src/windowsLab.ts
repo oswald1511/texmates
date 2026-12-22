@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import type { LatexEngine } from './latexEngine.js'
+import { withPackages } from './texCatalog.js'
 
 const run = promisify(execFile)
 const script = fileURLToPath(new URL('../compiler/editor-pass.ps1', import.meta.url))
@@ -56,7 +57,7 @@ export function createWindowsLab(config: string, origin: string): LatexEngine {
     throw new Error('Configuración del laboratorio inválida')
   }
   const free = [0, 1]
-  return async files => {
+  return withPackages(root, pwsh, async files => {
     if (!validWindowsPaths(Object.keys(files))) return { success: false, log: 'Ruta no admitida en Windows.' }
     const slot = free.pop()
     if (slot === undefined) throw new Error('Sin disco disponible')
@@ -83,5 +84,5 @@ export function createWindowsLab(config: string, origin: string): LatexEngine {
       if (folder) await rm(folder, { recursive: true, force: true, maxRetries: 3 })
       free.push(slot)
     }
-  }
+  })
 }
