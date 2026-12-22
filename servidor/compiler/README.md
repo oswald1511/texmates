@@ -222,3 +222,37 @@ esta prueba de la carga del ejemplo universitario.
 Es un prototipo: presupone letras de unidad estables durante el ensayo.
 Queda pendiente validar cambios de letras, reinicios, cierre inesperado
 del host y Windows Home antes de integrarlo al instalador.
+
+### Editor local con el compilador de Windows
+
+Usar exclusivamente documentos sintéticos de confianza. **Todos los proyectos
+de esta instancia se eliminan al cerrar el laboratorio.** Requiere los mismos
+componentes que `-ProbarServicio`, una copia portátil con el perfil universitario
+y el puerto 4192 libre. Desde la raíz, preparar los builds en PowerShell 7:
+
+```powershell
+npm.cmd run build --prefix servidor
+npm.cmd run build --prefix cliente -- --mode prueba-enlaces --outDir dist-prueba-enlaces-4192
+.\servidor\compiler\probar-windows.ps1 -TexLive D:\texlive -EditorLocal Manual
+```
+
+Esperar el mensaje `Laboratorio AppContainer: http://127.0.0.1:4192`.
+Abrir esa dirección y usar **Compilar PDF**. Al terminar, esperar a que
+finalicen las compilaciones y pulsar Enter en la terminal. Aceptar el aviso
+de desinstalación del servicio. No conectar este puerto a un túnel.
+
+Para la prueba automática usar `-EditorLocal Chrome` en lugar de `Manual`.
+Requiere Google Chrome y `@playwright/test` disponible desde el repositorio.
+Comprueba colaboración, reconexión, lectura, compilación paralela, BibTeX,
+PNG, salto al error, reinicio del servidor local y diez sesiones simultáneas.
+El reinicio conserva los datos únicamente durante esa ejecución.
+
+El lanzador prepara una DLL temporal y dos perfiles para los dos discos.
+El motor acepta únicamente el origen local del laboratorio, con directorio
+de datos separado y sin clave SSH. La cola normal entrega una copia de cada
+versión. Cada trabajo usa una carpeta nueva, y al terminar se borra antes de
+devolver el disco a la cola. LaTeX y BibTeX se ejecutan en AppContainer.
+Los perfiles se reutilizan por disco durante la sesión; no se comprobó el
+aislamiento de datos residuales en otras ubicaciones de esos perfiles.
+Los paquetes tienen que estar instalados de antemano. El ensayo del editor
+no instala paquetes solicitados por el documento.

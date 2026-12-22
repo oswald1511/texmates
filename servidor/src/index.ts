@@ -83,9 +83,13 @@ const testAccess = isTest && !useProjectLinks
   ? createTestAccess(testOrigin, join(dataDir, '..', `invitacion-${testName}.txt`), storageStatus)
   : null
 const compilerKey = process.env.TEXMATES_COMPILER_KEY
+const windowsLab = process.env.TEXMATES_WINDOWS_LAB
+const engine = windowsLab && useProjectLinks
+  ? (await import('./windowsLab.js')).createWindowsLab(windowsLab, testOrigin)
+  : compilerKey ? createSshEngine(compilerKey) : undefined
 const projectLinks = useProjectLinks
   ? await createProjectLinks(repo, testOrigin, join(dataDir, '..', `${testName}-proyectos.json`), storageStatus,
-    id => storageAdapter.removeRange([id]), compilerKey ? createSshEngine(compilerKey) : undefined)
+    id => storageAdapter.removeRange([id]), engine)
   : null
 const hasAssets = projectLinks?.hasAssets ?? testAccess?.hasSession
 const testFrontend = hasAssets

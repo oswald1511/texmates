@@ -7,7 +7,7 @@ using System.Text;
 using System.IO;
 using System.Threading.Tasks;
 using Microsoft.Win32.SafeHandles;
-// Laboratorio x64. Solo para los documentos sintéticos de probar-windows.ps1.
+// Laboratorio x64. Solo para documentos sintéticos en la instancia aislada.
 namespace Texmates.Lab {
 public class Native : IDisposable {
   [StructLayout(LayoutKind.Sequential)] struct Caps {public IntPtr sid,arr;public int count,reserved;}
@@ -61,7 +61,24 @@ public class Native : IDisposable {
   IntPtr sid;
   public string Sid {get{return new SecurityIdentifier(sid).Value;}}
   public Native(){Marshal.ThrowExceptionForHR(CreateAppContainerProfile(name,name,name,IntPtr.Zero,0,out sid));}
-  public void Dispose(){if(sid!=IntPtr.Zero){FreeSid(sid);sid=IntPtr.Zero;Marshal.ThrowExceptionForHR(DeleteAppContainerProfile(name));}}
+  GCHandle borrowedSid;
+  public Native(string existingSid){
+    if(!existingSid.StartsWith("S-1-15-2-",StringComparison.Ordinal))throw new ArgumentException();
+    var identity=new SecurityIdentifier(existingSid);
+    var bytes=new byte[identity.BinaryLength];
+    identity.GetBinaryForm(bytes,0);
+    borrowedSid=GCHandle.Alloc(bytes,GCHandleType.Pinned);
+    sid=borrowedSid.AddrOfPinnedObject();
+  }
+  public void Dispose(){
+    if(sid==IntPtr.Zero)return;
+    if(borrowedSid.IsAllocated){borrowedSid.Free();sid=IntPtr.Zero;return;}
+    FreeSid(sid);sid=IntPtr.Zero;
+    Marshal.ThrowExceptionForHR(DeleteAppContainerProfile(name));
+  }
+  public void EditorPass(string root,string wd,bool bibliography){
+    Run(root,wd,15000,null,true,bibliography);
+  }
   public long peak=0;
   public Task<double> Test(string root,string wd,int passes){
     return Test(root,wd,passes,15000);
@@ -120,9 +137,10 @@ public class Native : IDisposable {
       CheckSpace(wd,budget);
     }
   }
-  void Run(string root,string wd,uint timeout,Probe? probe=null){
-    string exe=root+@"\tex\bin\windows\"+(probe.HasValue?"ResourceProbe.exe":"pdflatex.exe");
-    string args=probe.HasValue?probe.Value.ToString():"-no-shell-escape -interaction=nonstopmode -halt-on-error main.tex";
+  void Run(string root,string wd,uint timeout,Probe? probe=null,bool editor=false,bool bibliography=false){
+    string exe=root+@"\tex\bin\windows\"+(probe.HasValue?"ResourceProbe.exe":bibliography?"bibtex.exe":"pdflatex.exe");
+    string args=probe.HasValue?probe.Value.ToString():bibliography?"main":
+      "-no-shell-escape -interaction=nonstopmode -halt-on-error "+(editor?"-file-line-error ":"")+"main.tex";
     long budget=probe==Probe.Disk?1024*1024:128L*1024*1024;
     CheckSpace(wd,budget);
     using var output=new FileStream(wd+@"\stdout.txt",FileMode.Create,FileAccess.Write,FileShare.Read|FileShare.Inheritable);
@@ -168,7 +186,7 @@ public class Native : IDisposable {
       uint code;Check(GetExitCodeProcess(pi.process,out code));
       Check(QueryInformationJobObject(job,9,out limits,Marshal.SizeOf<Limits>(),IntPtr.Zero));
       peak=Math.Max(peak,(long)limits.peakJob.ToUInt64());
-      if(code!=0)throw new Exception((probe.HasValue?"Prueba "+probe:"pdflatex")+" "+code.ToString("X")+" "+wd);
+      if(code!=0)throw new Exception((probe.HasValue?"Prueba "+probe:bibliography?"bibtex":"pdflatex")+" "+code.ToString("X")+" "+wd);
     }finally{
       if(pi.process!=IntPtr.Zero){TerminateProcess(pi.process,1);CloseHandle(pi.process);CloseHandle(pi.thread);}
       if(token!=IntPtr.Zero)CloseHandle(token);

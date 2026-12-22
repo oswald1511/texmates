@@ -1,5 +1,5 @@
 # Ejecutar con probar-windows.ps1 -ProbarDiscos desde una sesión sin elevar.
-param([string]$Drive, [object[]]$Profiles, [string]$Bin, [switch]$Servicio)
+param([string]$Drive, [object[]]$Profiles, [string]$Bin, [switch]$Servicio, [string]$EditorLocal)
 $ErrorActionPreference = 'Stop'
 $id = [guid]::NewGuid().ToString('N')
 $lab = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) "TexmatesLab-$id"
@@ -66,8 +66,30 @@ try {
             throw 'El servicio debe iniciar detenido y bajo demanda.'
         }
         Start-Lab
-        Stop-Lab
-        Start-Lab
+        if (!$EditorLocal) {
+            Stop-Lab
+            Start-Lab
+        }
+    }
+    if ($EditorLocal) {
+        foreach ($i in 0,1) {
+            $volume = [IO.DriveInfo]::new($units[$i])
+            if ($volume.TotalSize -gt 128MB -or $volume.VolumeLabel -ne "TM$i") { throw 'Volumen incorrecto.' }
+        }
+        $config = @{
+            root = $Drive; units = $units; sids = $Profiles.Sid
+            pwsh = "$PSHOME\pwsh.exe"
+        } | ConvertTo-Json -Compress
+        $old = $env:TEXMATES_WINDOWS_LAB
+        try {
+            $env:TEXMATES_WINDOWS_LAB = $config
+            & node "$PSScriptRoot\editor-windows.mjs" $EditorLocal
+            if ($LASTEXITCODE) { throw 'Falló el ensayo del editor local.' }
+        } finally {
+            $env:TEXMATES_WINDOWS_LAB = $old
+            Stop-Lab
+        }
+        return
     }
     foreach ($i in 0,1) {
         $unit = $units[$i]

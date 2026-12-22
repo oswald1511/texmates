@@ -9,9 +9,11 @@ param(
     [switch]$ProbarAislamiento,
     [switch]$ProbarRecursos,
     [switch]$ProbarDiscos,
-    [switch]$ProbarServicio
+    [switch]$ProbarServicio,
+    [ValidateSet('Manual','Chrome')][string]$EditorLocal
 )
 $ErrorActionPreference = 'Stop'
+if ($EditorLocal) { $ProbarServicio = $true }
 if ($ProbarServicio) { $ProbarDiscos = $true }
 if ($ProbarRecursos -or $ProbarDiscos) { $ProbarAislamiento = $true }
 if (!$IsWindows -or ![Environment]::Is64BitProcess) { throw 'Requiere PowerShell 7 en Windows x64.' }
@@ -20,7 +22,7 @@ if ($ProbarRecuperacionLocal -and !$ProbarPaquetes) { throw 'Se requiere -Probar
 foreach ($exe in 'pdflatex','pdftoppm','pdfinfo','pdftotext') {
     if (!(Test-Path -LiteralPath "$source\bin\windows\$exe.exe")) { throw "Falta $exe" }
 }
-Add-Type -Path "$PSScriptRoot\AppContainerLab.cs"
+if (!$EditorLocal) { Add-Type -Path "$PSScriptRoot\AppContainerLab.cs" }
 . "$PSScriptRoot\compilar-con-paquetes.ps1"
 $root = Join-Path $env:TEMP ('texmates-' + [guid]::NewGuid().ToString('N'))
 $subst = "$env:SystemRoot\System32\subst.exe"
@@ -67,6 +69,12 @@ function Compile($folder, $passes, $pages) {
 }
 New-Item -ItemType Directory $root | Out-Null
 try {
+    if ($EditorLocal) {
+        # Compilar el lanzador una vez. La carga desde memoria evita bloquear
+        # la DLL durante la eliminación de la carpeta temporal.
+        Add-Type -Path "$PSScriptRoot\AppContainerLab.cs" -OutputAssembly "$root\worker.dll"
+        [void][Reflection.Assembly]::Load([IO.File]::ReadAllBytes("$root\worker.dll"))
+    }
     if (Get-ChildItem -LiteralPath $source -Recurse -Force -Attributes ReparsePoint) {
         throw 'Usá una instalación portátil sin enlaces.'
     }
@@ -146,7 +154,8 @@ try {
                 if ($LASTEXITCODE) { throw 'No se pudo preparar la prueba de recursos.' }
             }
             if ($ProbarDiscos) {
-                & "$PSScriptRoot\..\test\discos-windows.ps1" -Drive $drive -Profiles $profiles[0,1] -Bin "$source\bin\windows" -Servicio:$ProbarServicio
+                & "$PSScriptRoot\..\test\discos-windows.ps1" -Drive $drive -Profiles $profiles[0,1] -Bin "$source\bin\windows" -Servicio:$ProbarServicio -EditorLocal $EditorLocal
+                if ($EditorLocal) { return }
             }
             & "$PSScriptRoot\..\test\aislamiento-windows.ps1" -Root $root -Drive $drive -Bin "$source\bin\windows" -Profiles $profiles -CommonMs $setup.ElapsedMilliseconds -Resources:$ProbarRecursos
         }

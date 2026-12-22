@@ -2,6 +2,16 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createHash } from 'node:crypto'
 import { createCompiler } from '../dist/remoteLatex.js'
+import { validWindowsPaths, createWindowsLab } from '../dist/windowsLab.js'
+
+test('el laboratorio rechaza nombres ambiguos de Windows y orígenes públicos', () => {
+  assert.ok(validWindowsPaths(['main.tex', 'capítulo 1/parte.tex', 'img/a.png']))
+  for (const path of ['../x.tex', 'aux.tex', 'x/NUL.txt', 'X./a.tex', 'x:stream.tex',
+    'x\\a.tex', 'main.TEX', 'main.tex/otro.tex', 'COM¹.tex', 'a//b.tex', 'x~1.tex']) {
+    assert.equal(validWindowsPaths(['main.tex', path]), false, path)
+  }
+  assert.throws(() => createWindowsLab('{}', 'https://example.org'))
+})
 
 function request(compiler, id, text, allowed = () => true) {
   const manifest = JSON.stringify([['main.tex', 'text', text]])
