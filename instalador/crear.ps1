@@ -19,6 +19,8 @@ function Run-Npm {
 Push-Location $root
 try {
     New-Item -ItemType Directory -Path $server -Force | Out-Null
+    & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /codepage:65001 "/out:$stage\Texmates.exe" "$PSScriptRoot\Panel.cs"
+    if ($LASTEXITCODE) { throw 'No se pudo compilar el panel de Texmates.' }
     if (-not (Test-Path $zip)) {
         Invoke-WebRequest "https://nodejs.org/dist/v22.24.0/$node.zip" -OutFile $zip
     }

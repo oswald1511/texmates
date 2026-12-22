@@ -8,6 +8,12 @@ import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 
 const port = 4176
+const panel = process.argv[2] === 'panel'
+let shutdown = () => process.exit(0)
+if (panel) {
+  process.stdin.once('end', () => void shutdown())
+  process.stdin.resume()
+}
 const data = join(process.env.LOCALAPPDATA, 'Texmates', 'datos')
 const cli = join(process.env.ProgramFiles, 'Tailscale', 'tailscale.exe')
 const system = join(process.env.SystemRoot, 'System32')
@@ -40,7 +46,7 @@ async function installTailscale() {
 }
 
 function status(...args) {
-  const result = spawnSync(cli, [...args, 'status', '--json'], { encoding: 'utf8', timeout: 15000 })
+  const result = spawnSync(cli, [...args, 'status', '--json'], { encoding: 'utf8', timeout: 15000, windowsHide: panel })
   // Sin sesión, status puede devolver JSON válido con código distinto de cero.
   if (result.error || !result.stdout || (args.length && result.status !== 0)) {
     throw new Error('No se pudo consultar Tailscale. Abrilo desde Inicio y volvé a intentar.')
@@ -72,8 +78,11 @@ async function connect() {
   }, delay)
   if (state.BackendState !== 'Running') {
     console.log('[..] Iniciá sesión en Tailscale. Abrí el enlace que aparece abajo si no se abre el navegador.')
-    const result = spawnSync(cli, ['up'], { stdio: 'inherit' })
-    if (result.status !== 0) throw new Error('No se pudo conectar a Tailscale.')
+    const login = spawn(cli, ['up'], { stdio: panel ? ['ignore','inherit','inherit'] : 'inherit', windowsHide: panel })
+    shutdown = () => { login.kill(); process.exit(0) }
+    const [code] = await once(login, 'exit')
+    shutdown = () => process.exit(0)
+    if (code !== 0) throw new Error('No se pudo conectar a Tailscale.')
     state = status()
   }
   const domain = state.Self?.DNSName?.replace(/\.$/, '')
@@ -100,7 +109,7 @@ async function start(origin) {
   if (!local.ok || (await local.json()).status !== 'ok') throw new Error('El servidor no responde.')
   ok('Servidor listo')
   console.log('[..] Conectando a Internet. Si Tailscale lo pide, abrí su enlace y autorizá Funnel.')
-  const tunnel = spawn(cli, ['funnel', String(port)], { stdio: 'inherit' })
+  const tunnel = spawn(cli, ['funnel', String(port)], { stdio: panel ? ['ignore','inherit','inherit'] : 'inherit', windowsHide: panel })
   let stopping = false
   async function stop(code) {
     if (stopping) return
@@ -114,6 +123,7 @@ async function start(origin) {
     }
   }
   process.on('SIGINT', () => void stop(0))
+  shutdown = () => stop(0)
   tunnel.on('error', () => {
     console.error('No se pudo iniciar Funnel.')
     void stop(1)
@@ -129,6 +139,10 @@ async function start(origin) {
     try {
       const health = await fetch(`${origin}/health`, { redirect: 'error', signal: AbortSignal.timeout(5000) })
       if (health.ok && (await health.json()).status === 'ok' && !stopping) {
+        if (panel) {
+          console.log(`ONLINE ${origin}`)
+          return
+        }
         console.log(`\n[OK] TEXMATES ONLINE\n\n  ${origin}\n\nDejá esta ventana abierta. Ctrl+C para detener Texmates.\n`)
         spawn(join(system, 'rundll32.exe'), ['url.dll,FileProtocolHandler', origin], { stdio: 'ignore' })
           .on('error', () => console.log('Abrí la dirección de arriba en tu navegador.'))

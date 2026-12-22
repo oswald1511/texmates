@@ -42,9 +42,9 @@ Source: "Iniciar Texmates.bat"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\Iniciar Texmates"; Filename: "{app}\Iniciar Texmates.bat"; WorkingDir: "{app}"
+Name: "{group}\Iniciar Texmates"; Filename: "{app}\Texmates.exe"; WorkingDir: "{app}"
 Name: "{group}\Configurar Texmates"; Filename: "{app}\Instalar.bat"; WorkingDir: "{app}"
-Name: "{autodesktop}\Iniciar Texmates"; Filename: "{app}\Iniciar Texmates.bat"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{autodesktop}\Iniciar Texmates"; Filename: "{app}\Texmates.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\Instalar.bat"; WorkingDir: "{app}"; StatusMsg: "Configurando Tailscale en la consola de Texmates…"; Flags: shellexec waituntilterminated skipifsilent

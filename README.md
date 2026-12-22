@@ -22,3 +22,17 @@ Editor de LaTeX para escribir en equipo en tiempo real y generar PDF desde el na
 Cada vez que quieras usarlo, abrí **Iniciar Texmates.bat** o su acceso directo. Para detenerlo, presioná **Ctrl+C**.
 
 Los documentos y sus permisos se guardan en `%LOCALAPPDATA%\Texmates\datos`.
+
+### Panel de escritorio (en desarrollo)
+
+El instalador compilado desde el código actual abre el panel de Texmates
+desde los accesos directos. La descarga `v0.1.0-beta.1` todavía usa la consola.
+
+Al iniciar el panel, autorizá Tailscale si te lo pide. Cuando aparezca
+**Compartiendo**, se abrirá el editor en el navegador. Compartí el enlace
+de edición o lectura desde cada proyecto.
+
+Podés cerrar el navegador y minimizar o cerrar el panel sin desconectar a
+tus compañeros. Para volver, hacé doble clic en el ícono junto al reloj
+o buscá Texmates en los íconos ocultos. **Detener y salir** cierra el
+servidor y desconecta a quienes estén trabajando.
