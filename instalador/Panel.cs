@@ -8,7 +8,7 @@ using System.Windows.Forms;
 
 sealed class PanelTexmates : Form {
     readonly NotifyIcon tray = new NotifyIcon();
-    readonly Label state = new Label(), detail = new Label();
+    readonly Label state = new Label(), detail = new Label(), hint = new Label();
     readonly Button open = new Button(), stop = new Button();
     readonly Process server = new Process();
     readonly ToolStripMenuItem editor = new ToolStripMenuItem("Abrir editor");
@@ -42,7 +42,7 @@ sealed class PanelTexmates : Form {
         open.Text = "Abrir editor";
         open.Enabled = editor.Enabled = false;
         stop.Text = "Detener y salir";
-        var hint = new Label { Text = "Cerrar esta ventana o el navegador mantiene el servidor activo." };
+        hint.Text = "Cerrar esta ventana o el navegador mantiene el servidor activo.";
         hint.SetBounds(26,203,428,50);
         Controls.AddRange(new Control[]{state,detail,open,stop,hint});
         var menu = new ContextMenuStrip();
@@ -68,6 +68,7 @@ sealed class PanelTexmates : Form {
 
     void Restore() { Show(); WindowState = FormWindowState.Normal; Activate(); }
     void Status(string title,string message) {
+        hint.Visible = !finished && !stopping;
         state.Text = title;
         detail.Text = message;
         tray.Text = "Texmates · " + title;
