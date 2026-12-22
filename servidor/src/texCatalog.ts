@@ -191,7 +191,7 @@ export function withPackages(root: string, pwsh: string, engine: LatexEngine): L
   let index: Awaited<ReturnType<typeof load>> | undefined
   let nextCheck = 0
   let queue = Promise.resolve()
-  return async (files, progress = () => {}) => {
+  return async (files, progress = () => {}, environmentChanged = () => {}) => {
     const reserve = budget(async (bytes, names) => {
       progress('Esperando autorización del anfitrión…')
       const message = `Texmates: ${(bytes / 1e6).toFixed(3)} MB acumulados. ¿Descargar ${names.slice(0,8).join(', ')}?`
@@ -266,6 +266,7 @@ export function withPackages(root: string, pwsh: string, engine: LatexEngine): L
           }
           progress(`Preparando ${p.name}…`)
           await run(join(system,'tar.exe'), ['-xf',archive,'-C',dir], { windowsHide:true, timeout:30000 })
+          environmentChanged()
           for (const path of p.paths) {
             const target = join(root,'tex','texmf-local',path)
             await mkdir(dirname(target), { recursive:true })

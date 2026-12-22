@@ -203,6 +203,7 @@ export async function createProjectLinks(repo: Repo, origin: string, file: strin
           const state = await history(id)
           await state.serialize(async () => {
             await persist(id, { ...project, deleting: true })
+            compiler?.forget(id)
             for (const socket of sockets.get(id) ?? []) socket.close(4004, 'Proyecto eliminado')
             sockets.delete(id)
             state.dispose()

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createHash } from 'node:crypto'
 import { createCompiler } from '../dist/remoteLatex.js'
+import { PdfCache } from '../dist/pdfCache.js'
 import { validWindowsPaths, createWindowsLab } from '../dist/windowsLab.js'
 import { budget, catalog, requests, diagnostics, storageLimit } from '../dist/texCatalog.js'
 
@@ -59,16 +60,65 @@ test('el laboratorio rechaza nombres ambiguos de Windows y orígenes públicos',
   assert.throws(() => createWindowsLab('{}', 'https://example.org'))
 })
 
-function request(compiler, id, text, allowed = () => true) {
+function request(compiler, id, text, allowed = () => true, actual = text) {
   const manifest = JSON.stringify([['main.tex', 'text', text]])
   const hash = createHash('sha256').update(manifest).digest('hex')
-  const doc = { files: { 'main.tex': text } }
+  const doc = { files: { 'main.tex': actual } }
   const response = {
-    writeHead(status) { this.status = status; return this },
+    writeHead(status, headers) { this.status = status; this.cache = headers?.['X-Texmates-Cache']; return this },
     end(body) { this.body = body },
   }
   return compiler(id, hash, '', () => doc, allowed, response).then(() => response)
 }
+
+test('LRU por bytes, reemplazo y vencimiento a los 30 minutos desde el último acceso', () => {
+  let now = 0
+  const cache = new PdfCache(6, undefined, () => now)
+  const body = Buffer.from('abc')
+  cache.put('a','1',body)
+  cache.put('b','1',body)
+  now = 1_799_999
+  assert.equal(cache.get('a','1'),body)
+  cache.put('c','1',body)
+  assert.equal(cache.get('b','1'),undefined)
+  now += 1_799_999
+  assert.equal(cache.get('a','1'),body)
+  now++
+  assert.equal(cache.get('c','1'),undefined)
+  cache.put('a','2',body)
+  assert.equal(cache.get('a','1'),undefined)
+  cache.put('a','3',Buffer.alloc(7))
+  assert.equal(cache.get('a','2'),undefined)
+  assert.equal(cache.get('a','3'),undefined)
+})
+
+test('solo reutiliza éxitos con acceso, versión, proyecto y entorno válidos', async () => {
+  let calls = 0
+  const compiler = createCompiler(async (files, _, changed) => {
+    calls++
+    if (files['main.tex'] === 'error') return { success:false, log:'error' }
+    if (files['main.tex'] === 'paquete') changed()
+    return { success:true, pdf:'JVBERi0=', log:`intento ${calls}` }
+  })
+  const a = await request(compiler,'a','uno')
+  assert.equal(a.cache,'MISS')
+  const repeat = await request(compiler,'a','uno')
+  assert.equal(repeat.cache,'HIT')
+  assert.deepEqual(repeat.body,a.body)
+  assert.equal((await request(compiler,'a','uno',()=>false)).status,403)
+  assert.equal((await request(compiler,'a','uno',()=>true,'dos')).status,409)
+  assert.equal(calls,1)
+  assert.equal((await request(compiler,'b','uno')).cache,'MISS')
+  assert.equal((await request(compiler,'a','dos')).cache,'MISS')
+  await request(compiler,'a','error')
+  assert.equal((await request(compiler,'a','error')).cache,'MISS')
+  assert.equal((await request(compiler,'a','dos')).cache,'HIT')
+  compiler.forget('a')
+  assert.equal((await request(compiler,'a','dos')).cache,'MISS')
+  await request(compiler,'b','paquete')
+  assert.equal((await request(compiler,'a','dos')).cache,'MISS')
+  assert.equal(calls,8)
+})
 
 test('un fallo libera el turno; solo se comparte el resultado de la misma versión y proyecto', async () => {
   const calls = []

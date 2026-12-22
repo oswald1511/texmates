@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Project } from './history.js'
 import { imageIds } from './projectImages.js'
+import { PdfCache } from './pdfCache.js'
 
 // Solo se envía la versión que coincide con el editor al pulsar Compilar.
 // El cliente no elige rutas en disco ni provee archivos al motor.
@@ -36,7 +37,10 @@ function snapshot(doc: Project) {
 }
 
 export function createCompiler(engine: LatexEngine) {
-  const projects = new Map<string, { hash: string; result: Promise<string | number> }>()
+  type Output = { body: Buffer; cached: boolean } | number
+  const projects = new Map<string, { hash: string; result: Promise<Output> }>()
+  const cache = new PdfCache()
+  let environment = 0
   const waiting: Array<() => void> = []
   let active = 0
   const status = new Map<string,string>()
@@ -51,6 +55,8 @@ export function createCompiler(engine: LatexEngine) {
         await delay(150)
       }
       if (!version || version.hash !== hash) return 409
+      const cached = cache.get(id, hash)
+      if (cached) return { body: cached, cached: true }
       if (active >= 2) await new Promise<void>(resume => waiting.push(resume))
       else active++
       acquired = true
@@ -64,7 +70,14 @@ export function createCompiler(engine: LatexEngine) {
         if (size > 25_000_000) return 413
         version.files[path] = bytes
       }
-      return JSON.stringify(await engine(version.files, message => status.set(id, message)))
+      let revision = environment
+      const result = await engine(version.files, message => status.set(id, message), () => {
+        cache.clear()
+        revision = ++environment
+      })
+      const body = Buffer.from(JSON.stringify(result))
+      if (result.success && revision === environment && authorized()) cache.put(id, hash, body)
+      return { body, cached: false }
     } catch {
       return 503
     } finally {
@@ -94,9 +107,13 @@ export function createCompiler(engine: LatexEngine) {
     if (res.destroyed) return
     if (!authorized()) return res.writeHead(403).end()
     if (typeof output === 'number') return res.writeHead(output).end()
-    res.writeHead(200, { 'Content-Type': 'application/json', 'X-Content-Type-Options': 'nosniff' }).end(output)
+    res.writeHead(200, {
+      'Content-Type': 'application/json', 'X-Content-Type-Options': 'nosniff',
+      'X-Texmates-Cache': output.cached ? 'HIT' : 'MISS',
+    }).end(output.body)
   }
   return Object.assign(submit, {
+    forget: (id: string) => cache.delete(id),
     progress: (id: string, hash: string) => projects.get(id)?.hash === hash ? status.get(id) ?? '' : '',
   })
 }

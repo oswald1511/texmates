@@ -6,6 +6,20 @@ La variable contiene **la ruta** de la clave privada, nunca su contenido.
 La cuenta de Windows que ejecuta Node necesita acceso a `ssh.exe`, a esa clave
 y al archivo con la misma ruta más el sufijo `.hosts`.
 
+## Caché de PDF en memoria
+
+Al pulsar Compilar PDF el servidor verifica el acceso y la versión del
+proyecto. Si coinciden, reutiliza la última respuesta exitosa del proyecto
+sin ejecutar LaTeX. `X-Texmates-Cache` indica `HIT` o `MISS`. El límite
+global de 128 MB cuenta el JSON completo, incluido el PDF en base64 y el log.
+No se reserva memoria de antemano. La entrada menos usada recientemente
+sale primero y cada entrada caduca tras 30 minutos sin consultas.
+
+La caché se vacía al reiniciar el servidor o instalar paquetes en el motor
+de Windows. Al eliminar un proyecto se descarta su entrada. Tras cambiar
+manualmente el entorno de la VM, reiniciar Node. Los elementos variables
+como la hora de LaTeX reflejan el momento de la compilación original.
+
 ## Arranque habitual
 
 1. Verificar que `Texmates-Compiler` esté encendida en Hyper-V.
