@@ -75,12 +75,7 @@ function acceptsBrotli(header = '') {
   })
 }
 
-export async function createTestFrontend(directory: string, hasSession: (request: IncomingMessage) => boolean) {
-  const assets = new Map<string, Asset>()
-  await indexAssets(directory, assets)
-  const index = assets.get('/index.html')
-  if (!index) throw new Error('Falta el cliente de prueba compilado. Ejecutá .\\iniciar.ps1 -Prueba.')
-
+async function prepareBusyTex(assets: Map<string,Asset>) {
   const worker = assets.get(`${busyTeXPath}busytex_worker.js`)
   const pdfPipeline = assets.get(`${busyTeXPath}busytex_pipeline_pdf.js`)
   if (pdfPipeline) assets.set(`${busyTeXPath}busytex_pipeline.js`, pdfPipeline)
@@ -96,6 +91,14 @@ export async function createTestFrontend(directory: string, hasSession: (request
     if (!asset) throw new Error(`Falta el recurso de BusyTeX ${name}`)
     return compress(asset)
   }))
+}
+
+export async function createTestFrontend(directory: string, hasSession: (request: IncomingMessage) => boolean) {
+  const assets = new Map<string, Asset>()
+  await indexAssets(directory, assets)
+  const index = assets.get('/index.html')
+  if (!index) throw new Error('Falta el cliente de prueba compilado. Ejecutá .\\iniciar.ps1 -Prueba.')
+  if (!(process.env.TEXMATES_WINDOWS_LAB && process.env.TEXMATES_NATIVE_TEST === '1')) await prepareBusyTex(assets)
   await Promise.all([...assets.entries()]
     .filter(([url, asset]) => url.startsWith('/assets/') && asset.size > 32_768 && /\.(m?js|wasm)$/.test(url))
     .map(([, asset]) => compress(asset)))

@@ -47,11 +47,12 @@ public class Native : IDisposable {
   void VerifyToken(IntPtr token){
     // TokenCapabilities (30) y TokenAppContainerSid (31).
     foreach(int type in new[]{30,31}){
-      GetTokenInformation(token,type,IntPtr.Zero,0,out int size);
+      int size,length;
+      GetTokenInformation(token,type,IntPtr.Zero,0,out size);
       if(size<(type==30 ? sizeof(int) : IntPtr.Size) || size>65536)throw new Exception("Token inválido");
       var buffer=Marshal.AllocHGlobal(size);
       try{
-        Check(GetTokenInformation(token,type,buffer,size,out int length));
+        Check(GetTokenInformation(token,type,buffer,size,out length));
         if(type==30 && Marshal.ReadInt32(buffer)!=0)
           throw new Exception("Capacidades inesperadas");
         if(type==31 && new SecurityIdentifier(Marshal.ReadIntPtr(buffer)).Value!=Sid)
@@ -63,22 +64,25 @@ public class Native : IDisposable {
   string name="Texmates.Lab."+Guid.NewGuid().ToString("N");
   IntPtr sid;
   public string Sid {get{return new SecurityIdentifier(sid).Value;}}
-  public string ProfileName => name;
+  public string ProfileName { get { return name; } }
   public Native(){Marshal.ThrowExceptionForHR(CreateAppContainerProfile(name,name,name,IntPtr.Zero,0,out sid));}
   // El dueño de la sesión conserva el SID asignado en las ACL del disco.
   // El almacenamiento privado del perfil se descarta entre trabajos.
   public void ResetProfile(string profile){
     RemoveProfile(profile);
-    Marshal.ThrowExceptionForHR(CreateAppContainerProfile(profile,profile,profile,IntPtr.Zero,0,out var next));
+    IntPtr next;
+    Marshal.ThrowExceptionForHR(CreateAppContainerProfile(profile,profile,profile,IntPtr.Zero,0,out next));
     try{
       if(new SecurityIdentifier(next).Value!=Sid)throw new IOException("Cambió la identidad del perfil");
     }finally{FreeSid(next);}
   }
   public void RemoveProfile(string profile){
+    Guid parsed;
+    IntPtr expected;
     if(!profile.StartsWith("Texmates.Lab.",StringComparison.Ordinal) ||
-       !Guid.TryParseExact(profile.Substring("Texmates.Lab.".Length),"N",out _))
+       !Guid.TryParseExact(profile.Substring("Texmates.Lab.".Length),"N",out parsed))
       throw new ArgumentException("Perfil no válido");
-    Marshal.ThrowExceptionForHR(DeriveAppContainerSidFromAppContainerName(profile,out var expected));
+    Marshal.ThrowExceptionForHR(DeriveAppContainerSidFromAppContainerName(profile,out expected));
     try{
       if(new SecurityIdentifier(expected).Value!=Sid)throw new ArgumentException("Identidad incorrecta");
     }finally{FreeSid(expected);}
@@ -114,7 +118,7 @@ public class Native : IDisposable {
     return Test(root,wd,passes,15000);
   }
   public Task<double> Test(string root,string wd,int passes,uint timeout){
-    if(timeout==0 || timeout>15000)throw new ArgumentOutOfRangeException(nameof(timeout));
+    if(timeout==0 || timeout>15000)throw new ArgumentOutOfRangeException("timeout");
     return Task.Run(()=>{var watch=Stopwatch.StartNew();for(int i=0;i<passes;i++)Run(root,wd,timeout);return watch.Elapsed.TotalMilliseconds;});
   }
   public enum Probe { Network, Write, Memory, LimitedMemory, Disk, Volume }
@@ -133,14 +137,16 @@ public class Native : IDisposable {
   static long CurrentLength(string path){
     // La enumeración puede informar cero hasta el cierre del escritor.
     // Solo metadatos, OPEN_EXISTING y FILE_FLAG_OPEN_REPARSE_POINT.
-    using var file=CreateFileW(path,0,7,IntPtr.Zero,3,0x00200000,IntPtr.Zero);
+    using(var file=CreateFileW(path,0,7,IntPtr.Zero,3,0x00200000,IntPtr.Zero)){
     if(file.IsInvalid){
       int error=Marshal.GetLastWin32Error();
       if(error==2 || error==3)return 0; // temporal eliminado entre consultas
       throw new Win32Exception(error);
     }
-    Check(GetFileSizeEx(file,out long length));
+    long length;
+    Check(GetFileSizeEx(file,out length));
     return length;
+    }
   }
   // Umbral de intervención, no una cuota física. No seguir enlaces del trabajo.
   static void CheckSpace(string wd,long remaining){
@@ -151,7 +157,7 @@ public class Native : IDisposable {
       foreach(var item in dirs.Pop().EnumerateFileSystemInfos()){
         if(++entries>4096 || (item.Attributes & FileAttributes.ReparsePoint)!=0)
           throw new IOException("Árbol temporal inválido");
-        if(item is DirectoryInfo dir)dirs.Push(dir);
+        if(item is DirectoryInfo)dirs.Push((DirectoryInfo)item);
         else if((remaining-=CurrentLength(item.FullName))<0)throw new DiskLimitException();
       }
     }
@@ -160,7 +166,7 @@ public class Native : IDisposable {
     var clock=Stopwatch.StartNew();
     while(true){
       long left=timeout-clock.ElapsedMilliseconds;
-      uint status=WaitForSingleObject(process,(uint)Math.Clamp(left,0,50));
+      uint status=WaitForSingleObject(process,(uint)Math.Max(0,Math.Min(left,50)));
       if(status==0){CheckSpace(wd,budget);return;}
       Check(status==258);
       if(clock.ElapsedMilliseconds>=timeout)throw new TimeoutException("Se alcanzó el límite de tiempo");
@@ -174,17 +180,17 @@ public class Native : IDisposable {
       "-no-shell-escape -interaction=nonstopmode -halt-on-error "+(editor?"-file-line-error ":"")+"main.tex";
     long budget=probe==Probe.Disk?1024*1024:128L*1024*1024;
     CheckSpace(wd,budget);
-    using var output=new FileStream(wd+@"\stdout.txt",FileMode.Create,FileAccess.Write,FileShare.Read|FileShare.Inheritable);
-    using var input=new FileStream(wd+@"\main.tex",FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Inheritable);
+    using(var output=new FileStream(wd+@"\stdout.txt",FileMode.Create,FileAccess.Write,FileShare.Read|FileShare.Inheritable))
+    using(var input=new FileStream(wd+@"\main.tex",FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Inheritable)){
     var s=new Startup{cb=Marshal.SizeOf<Startup>(),flags=256,output=output.SafeFileHandle.DangerousGetHandle(),error=output.SafeFileHandle.DangerousGetHandle(),input=input.SafeFileHandle.DangerousGetHandle()};
     var caps=new Caps{sid=sid};
     var pi=new Info();
     var job=CreateJobObjectW(IntPtr.Zero,IntPtr.Zero);
     var windows=Environment.GetFolderPath(Environment.SpecialFolder.Windows);
     var env=Marshal.StringToHGlobalUni(
-      $"APPDATA={wd}\0HOME={wd}\0LOCALAPPDATA={wd}\0openin_any=p\0openout_any=p\0"+
-      $"PATH={Path.GetDirectoryName(exe)};{windows}\\System32\0SystemRoot={windows}\0"+
-      $"TEMP={wd}\0TMP={wd}\0USERPROFILE={wd}\0WINDIR={windows}\0");
+      String.Format("APPDATA={0}\0HOME={0}\0LOCALAPPDATA={0}\0openin_any=p\0openout_any=p\0"+
+      "PATH={1};{2}\\System32\0SystemRoot={2}\0"+
+      "TEMP={0}\0TMP={0}\0USERPROFILE={0}\0WINDIR={2}\0",wd,Path.GetDirectoryName(exe),windows));
     IntPtr size=IntPtr.Zero,token=IntPtr.Zero;
     var handles=GCHandle.Alloc(new[]{s.input,s.output},GCHandleType.Pinned);
     bool initialized=false;
@@ -204,7 +210,8 @@ public class Native : IDisposable {
       Check(GetTokenInformation(token,29,out flag,4,out len));
       if(flag!=1)throw new Exception("No AppContainer");
       VerifyToken(token);
-      Check(QueryInformationJobObject(job,9,out Limits actual,Marshal.SizeOf<Limits>(),IntPtr.Zero));
+      Limits actual;
+      Check(QueryInformationJobObject(job,9,out actual,Marshal.SizeOf<Limits>(),IntPtr.Zero));
       if((actual.flags & limits.flags)!=limits.flags || actual.active!=1 || actual.jobMem!=limits.jobMem)
         throw new Exception("Límites de recursos incorrectos");
       Check(ResumeThread(pi.thread)!=uint.MaxValue);
@@ -215,7 +222,8 @@ public class Native : IDisposable {
         throw;
       }
       uint code;Check(GetExitCodeProcess(pi.process,out code));
-      Check(GetProcessTimes(pi.process,out _,out _,out long kernel,out long user));
+      long created,exited,kernel,user;
+      Check(GetProcessTimes(pi.process,out created,out exited,out kernel,out user));
       cpuTicks+=kernel+user;
       Check(QueryInformationJobObject(job,9,out limits,Marshal.SizeOf<Limits>(),IntPtr.Zero));
       peak=Math.Max(peak,(long)limits.peakJob.ToUInt64());
@@ -228,6 +236,7 @@ public class Native : IDisposable {
       Marshal.FreeHGlobal(s.list);
       handles.Free();
       GC.KeepAlive(caps);
+    }
     }
   }
 }

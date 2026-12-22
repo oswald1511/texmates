@@ -24,6 +24,9 @@ sealed class PanelTexmates : Form {
     string dir = AppDomain.CurrentDomain.BaseDirectory;
     PanelTexmates() {
         Text = "Texmates";
+#if LOCAL
+        Text = "Texmates Nativo · Laboratorio local";
+#endif
         Font = new Font("Segoe UI", 10);
         BackColor = Color.White;
         ForeColor = Color.FromArgb(30,42,60);
@@ -81,8 +84,14 @@ sealed class PanelTexmates : Form {
         catch { MessageBox.Show(this,"No se pudo abrir el navegador predeterminado."); }
     }
     void StartServer() {
+#if LOCAL
+        Status("Iniciando laboratorio","Preparando el compilador de Windows…");
+        string script = "nativo.mjs";
+#else
         Status("Iniciando servidor","Preparando la conexión con Tailscale…");
-        server.StartInfo = new ProcessStartInfo(Path.Combine(dir,"node.exe"),"texmates.mjs panel") {
+        string script = "texmates.mjs panel";
+#endif
+        server.StartInfo = new ProcessStartInfo(Path.Combine(dir,"node.exe"),script) {
             WorkingDirectory = dir, UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
             StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8
@@ -105,6 +114,14 @@ sealed class PanelTexmates : Form {
     void Message(string line) {
         if(stopping || finished) return;
         if(line.StartsWith("[ERROR] ")) error = line.Substring(8);
+#if LOCAL
+        if(line == "LOCAL http://127.0.0.1:4193") {
+            address = line.Substring(6);
+            Status("Solo en esta PC",address + "\nUsá únicamente documentos de prueba.");
+            open.Enabled = editor.Enabled = true;
+            Browse(address);
+        } else if(line.StartsWith("[..] ")) detail.Text = line.Substring(5);
+#else
         if(Regex.IsMatch(line,@"^ONLINE https://[a-zA-Z0-9.-]+\.ts\.net$")) {
             address = line.Substring(7);
             authorization = null;
@@ -123,6 +140,7 @@ sealed class PanelTexmates : Form {
                 detail.Text = line.Substring(5).Replace("Ctrl+C para cancelar.","");
             }
         }
+#endif
     }
     void StopServer() {
         if(finished) { Close(); return; }

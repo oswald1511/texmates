@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { chromium } from '@playwright/test'
 import { join } from 'node:path'
 
-export async function verify(base, restart) {
+export async function verify(base, restart, extraPackage = false) {
   const browser = await chromium.launch({ channel: 'chrome' })
   let view, downloads = 0, errors = 0, step = 'inicio'
   const click = (p, name) => p.getByRole('button', { name, exact: true }).click()
@@ -139,7 +139,8 @@ ${text}
     await row(a,'otro.tex').click()
     await type(a,'Texto de ejemplo\n\\includegraphics{grafico.png}')
     await row(a,'main.tex').click()
-    await type(a,sample('\\input{otro}'))
+    const main = sample('\\input{otro}')
+    await type(a,extraPackage ? main.replace('\\begin{document}', '\\usepackage{cancel}\n\\begin{document}$\\cancel{x}$') : main)
     await compile(a)
     step = 'navegación de errores'
     await row(a,'otro.tex').click()

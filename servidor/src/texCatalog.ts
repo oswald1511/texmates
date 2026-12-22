@@ -113,8 +113,12 @@ async function load(root: string, cache: string, local: string, progress: (messa
   await mkdir(cache, { recursive: true })
   async function verify(dir: string) {
     const path = join(dir, db)
-    const key = join(base, 'gpg', 'pubring.gpg').replace(/\\/g, '/').replace(/^([A-Z]):/, (_, d) => '/' + d.toLowerCase())
-    await run(join(process.env.ProgramFiles!, 'Git/usr/bin/gpgv.exe'),
+    const portable = process.env.TEXMATES_WINDOWS_LAB && process.env.TEXMATES_NATIVE_TEST === '1'
+    const absolute = join(base, 'gpg', 'pubring.gpg').replace(/\\/g, '/')
+    const key = portable ? absolute : absolute.replace(/^([A-Z]):/, (_, d) => '/' + d.toLowerCase())
+    const verifier = portable
+      ? join(root,'verify','usr','bin','gpgv.exe') : join(process.env.ProgramFiles!, 'Git/usr/bin/gpgv.exe')
+    await run(verifier,
       ['--keyring', key, path + '.sha512.asc', path + '.sha512'], { windowsHide: true })
     const bytes = await readFile(path)
     if ((await readFile(path + '.sha512','utf8')).trim() !== digest(bytes) + '  ' + db) throw Error()
@@ -182,7 +186,7 @@ async function load(root: string, cache: string, local: string, progress: (messa
 }
 
 export function withPackages(root: string, pwsh: string, engine: LatexEngine): LatexEngine {
-  const cache = join(process.env.LOCALAPPDATA!, 'Texmates', 'texlive-cache')
+  const cache = join(process.env.LOCALAPPDATA!, process.env.TEXMATES_NATIVE_TEST === '1' ? 'TexmatesNativeTest' : 'Texmates', 'texlive-cache')
   const limit = storageLimit()
   const installed = new Set<string>()
   let expanded = 0

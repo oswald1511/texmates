@@ -56,7 +56,8 @@ export function createWindowsLab(config: string, origin: string,
       new Set(profiles).size !== 2 || !profiles.every(n => /^Texmates\.Lab\.[a-f0-9]{32}$/.test(n)) ||
       new Set([root, ...units]).size !== 3 || new Set(sids).size !== 2 ||
       ![root, ...units].every(d => /^[D-Z]:$/.test(d)) || !sids.every(s => /^S-1-15-2-[0-9-]+$/.test(s)) ||
-      typeof pwsh !== 'string' || !/^[a-z]:\\.*\\pwsh\.exe$/i.test(pwsh)) {
+      typeof pwsh !== 'string' || (!/^[a-z]:\\.*\\pwsh\.exe$/i.test(pwsh) &&
+        pwsh.toLowerCase() !== join(process.env.SystemRoot!, 'System32','WindowsPowerShell','v1.0','powershell.exe').toLowerCase())) {
     throw new Error('Configuración del laboratorio inválida')
   }
   const free = [0, 1]

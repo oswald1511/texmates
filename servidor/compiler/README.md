@@ -387,3 +387,38 @@ de los archivos instalados en esta sesión según los bloques de TeX Live.
 No incluye el motor base, índices ni espacio temporal de extracción. No es
 una cuota física. Mantener esta prueba fuera de Internet. El puerto 4193 se
 admite como segunda instancia de verificación local, con datos separados.
+
+## Instalador nativo experimental (Windows x64)
+
+Uso interno con documentos sintéticos. Mantener separado del servidor público.
+Desde la raíz, con el árbol portátil de TeX Live 2026 preparado, Git para
+Windows, Inno Setup 7, Node y los recursos de compilación del cliente:
+
+```powershell
+.\instalador\crear.ps1 -TexLiveExperimental D:\ruta\al\motor-portatil
+```
+
+El resultado `distribucion\Texmates-Nativo-Lab.exe` incluye Node, el panel,
+pdfLaTeX, BibTeX, pdftoppm y una copia de gpgv con sus DLL. El instalador se
+genera a partir de herramientas locales de confianza. Antes de distribuirlo
+hay que revisar las licencias, las obligaciones sobre código fuente, las
+versiones de las dependencias y la firma de los binarios.
+
+El panel abre `http://127.0.0.1:4193` sin Funnel. El primer inicio solicita
+elevación para crear dos VHDX de 128 MiB y un servicio manual `TexmatesNative-…`.
+Los siguientes inicios reutilizan el servicio, identifican los discos por
+etiqueta y marca y usan Windows PowerShell de 64 bits. El equipo debe permitir
+ejecutar scripts locales. No se modifican directivas de ejecución. Al detener
+se desmontan los discos; tras un cierre abrupto se intenta detener el servicio
+anterior antes de montarlos. Los trabajos abandonados se limpian al volver a
+usar cada disco. Para desinstalar, salir del panel y autorizar el retiro. Los
+proyectos y la caché se conservan en `%LOCALAPPDATA%\TexmatesNativeTest`.
+
+Con la edición instalada y el panel cerrado, `node servidor/test/nativo-instalado.mjs`
+ejecuta el flujo de Chrome con datos de prueba, solicita `cancel` y reinicia
+con el descargador desactivado. La prueba usa solo System32 en PATH para el
+servidor instalado. El navegador de prueba se controla desde el repositorio.
+
+Pendiente: Windows Home y una PC limpia, reinicio completo con la instalación
+persistente, interrupciones de la instalación o el cierre durante una compilación,
+y revisión del auxiliar elevado antes de usarlo fuera del laboratorio.
