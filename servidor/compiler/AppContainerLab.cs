@@ -115,6 +115,11 @@ public class Native : IDisposable {
   public void EditorPass(string root,string wd,bool bibliography){
     Run(root,wd,15000,null,true,bibliography);
   }
+  string packageEnvironment = "";
+  public void SetExtras(string drive){
+    if(drive.Length!=2 || drive[0]<'D' || drive[0]>'Z' || drive[1]!=':')throw new ArgumentException();
+    packageEnvironment="TEXMFHOME="+drive+"/tex/texmf-local\0";
+  }
   public void ConvertFigure(string root,string wd){
     Run(root,wd,15000,figure:true);
   }
@@ -196,7 +201,7 @@ public class Native : IDisposable {
     var env=Marshal.StringToHGlobalUni(
       String.Format("APPDATA={0}\0HOME={0}\0LOCALAPPDATA={0}\0openin_any=p\0openout_any=p\0"+
       "PATH={1};{2}\\System32\0SystemRoot={2}\0"+
-      "TEMP={0}\0TMP={0}\0USERPROFILE={0}\0WINDIR={2}\0",wd,Path.GetDirectoryName(exe),windows));
+      "TEMP={0}\0{3}TMP={0}\0USERPROFILE={0}\0WINDIR={2}\0",wd,Path.GetDirectoryName(exe),windows,packageEnvironment));
     IntPtr size=IntPtr.Zero,token=IntPtr.Zero;
     var handles=GCHandle.Alloc(new[]{s.input,s.output},GCHandleType.Pinned);
     bool initialized=false;

@@ -5,17 +5,23 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^S-1-15-2-[0-9-]+$')][string]$Sid,
     [Parameter(Mandatory)][ValidatePattern('^Texmates\.Lab\.[a-f0-9]{32}$')][string]$ProfileName,
     [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{32}-[01]$')][string]$Marker,
-    [switch]$Figure
+    [switch]$Figure,
+    [ValidatePattern('^[D-Z]:$')][string]$Extras
 )
 $ErrorActionPreference = 'Stop'
 $unit = $Folder.Substring(0,2)
 $recovery = $Folder -eq "$unit\job"
 if ([IO.File]::ReadAllText("$unit\texmates.slot") -cne $Marker) { throw 'Disco incorrecto.' }
-Add-Type -LiteralPath "$Root\worker.dll"
+if (!('Texmates.Lab.Native' -as [type])) { Add-Type -LiteralPath "$Root\worker.dll" }
 $worker = [Texmates.Lab.Native]::new($Sid)
+$lockRoot = $Root
+if ($Extras) {
+    $lockRoot = $Extras
+    $worker.SetExtras($Extras)
+}
 $deadline = [DateTime]::UtcNow.AddSeconds(65)
 do {
-    try { $lease = [IO.File]::Open("$Root\$Marker.lock",'OpenOrCreate','ReadWrite','None'); break }
+    try { $lease = [IO.File]::Open("$lockRoot\$Marker.lock",'OpenOrCreate','ReadWrite','None'); break }
     catch [IO.IOException] {
         if (!$recovery -or [DateTime]::UtcNow -ge $deadline) { throw }
         Start-Sleep -Milliseconds 100

@@ -48,10 +48,12 @@ async function output(path: string, limit: number) {
 // Solo para el laboratorio local con dos VHDX ya montados.
 export function createWindowsLab(config: string, origin: string,
   metrics?: (cpuTicks: number, peak: number) => void): LatexEngine {
-  const { root, pwsh, units, sids, profiles, session } = JSON.parse(config)
+  const { root, pwsh, units, sids, profiles, session, extras } = JSON.parse(config)
   if (process.platform !== 'win32' || !['http://127.0.0.1:4192','http://127.0.0.1:4193'].includes(origin) ||
       !process.env.TEXMATES_DATA_DIR || process.env.TEXMATES_COMPILER_KEY ||
       !Array.isArray(units) || !Array.isArray(sids) || units.length !== 2 || sids.length !== 2 ||
+      (extras !== undefined && (typeof extras !== 'string' || !/^[D-Z]:$/.test(extras) || [root,...units].includes(extras))) ||
+      (process.env.TEXMATES_NATIVE_TEST === '1' && !extras) ||
       !/^[a-f0-9]{32}$/.test(session) || !Array.isArray(profiles) || profiles.length !== 2 ||
       new Set(profiles).size !== 2 || !profiles.every(n => /^Texmates\.Lab\.[a-f0-9]{32}$/.test(n)) ||
       new Set([root, ...units]).size !== 3 || new Set(sids).size !== 2 ||
@@ -71,7 +73,8 @@ export function createWindowsLab(config: string, origin: string,
     const marker = `${session}-${slot}`
     const parent = `${unit}\\job`
     const launch = (path: string) => run(pwsh, ['-NoProfile', '-NonInteractive', '-File', script,
-      root, path, sids[slot], profiles[slot], marker, ...(figure && path !== parent ? ['-Figure'] : [])],
+      root, path, sids[slot], profiles[slot], marker, ...(extras ? ['-Extras',extras] : []),
+      ...(figure && path !== parent ? ['-Figure'] : [])],
     { windowsHide: true, timeout: 75_000 })
     async function checkDisk() {
       if ((await readFile(`${unit}\\texmates.slot`, 'ascii')) !== marker ||
@@ -124,7 +127,7 @@ export function createWindowsLab(config: string, origin: string,
       }
       return { success: true, log, pdf: pdf.toString('base64') }
     })
-  })
+  }, extras)
   compile.convertFigure = pdf => work({ 'main.tex':'', 'figure.pdf':pdf },true,async (folder,status) => {
     if (status !== 'png') throw new Error('No se pudo convertir la figura')
     return output(join(folder,'figure.png'),5_000_001)

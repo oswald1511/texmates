@@ -16,15 +16,25 @@ if ($id -isnot [string] -or $id -cnotmatch '^[a-f0-9]{32}\z' -or $cfg.owner -ne 
     ($cfg.sids -join ',') -notmatch '^S-1-15-2-[0-9-]+,S-1-15-2-[0-9-]+\z' -or
     $cfg.profiles.Count -ne 2) { throw 'Identidad incorrecta.' }
 $name = "TexmatesNative-$id"
-$root = Join-Path $env:LOCALAPPDATA "TexmatesNativeTest\motor-$id"
+$root = Join-Path $env:LOCALAPPDATA "TexmatesNativeTest\extras-$id"
+$motor = "$PSScriptRoot\motor"
 $lab = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) $name
 function Unmap {
     foreach ($line in (& $subst)) {
-        if ($line -match '^([D-Z]:)\\: => (.+)$' -and $Matches[2] -eq $root) {
+        if ($line -match '^([D-Z]:)\\: => (.+)$' -and $Matches[2] -in @($root,$motor)) {
             & $subst $Matches[1] /d | Out-Null
             if ($LASTEXITCODE) { throw 'No se pudo liberar el motor.' }
         }
     }
+}
+function MapDrive($path) {
+    foreach ($letter in 90..68) {
+        $drive = "$([char]$letter):"
+        if (Test-Path "$drive\") { continue }
+        & $subst $drive $path | Out-Null
+        if (!$LASTEXITCODE) { return $drive }
+    }
+    throw 'No hay una letra de unidad disponible.'
 }
 function StopDisks {
     # El proceso anterior pudo salir mientras un lanzador seguia compilando.
@@ -77,8 +87,6 @@ try {
         & $acl "$root\tex" /grant "*${sid}:(OI)(CI)RX" | Out-Null
         if ($LASTEXITCODE) { throw 'Acceso a TeX.' }
     }
-    & "$env:SystemRoot\System32\robocopy.exe" "$PSScriptRoot\motor" $root /E /COPY:DAT /XJ /MT:8 /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
-    if ($LASTEXITCODE -ge 8) { throw 'No se pudo preparar el motor.' }
     $settings = Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Services\$name"
     if ($settings.Start -ne 3 -or $settings.ImagePath -ne "`"$lab\DiskService.exe`"") { throw 'Servicio incorrecto.' }
     $svc = New-Object System.ServiceProcess.ServiceController $name
@@ -97,14 +105,15 @@ try {
         if ($found.Count -ne 1) { throw 'Disco no identificado.' }
         $units += $found
     }
-    foreach ($letter in 90..68) {
-        $drive = "$([char]$letter):"
-        if (Test-Path "$drive\") { continue }
-        & $subst $drive $root | Out-Null
-        if (!$LASTEXITCODE) {
-            @{session=$id;sids=$cfg.sids;profiles=$cfg.profiles;units=$units;root=$drive;pwsh="$PSHOME\powershell.exe"} | ConvertTo-Json -Compress
-            return
+    $drive = MapDrive $motor
+    $extras = MapDrive $root
+    foreach ($i in 0,1) {
+        $parent = "$($units[$i])\job"
+        if ((Get-Item -LiteralPath $parent).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Raiz de trabajo invalida.' }
+        if (Get-ChildItem -LiteralPath $parent -Force) {
+            $result = & "$PSScriptRoot\servidor\compiler\editor-pass.ps1" -Root $drive -Folder $parent -Sid $cfg.sids[$i] -ProfileName $cfg.profiles[$i] -Marker "$id-$i" -Extras $extras
+            if ($result -ne 'clean' -or (Get-ChildItem -LiteralPath $parent -Force)) { throw 'Disco sin recuperar.' }
         }
     }
-    throw 'No hay letra para el motor.'
+    @{session=$id;sids=$cfg.sids;profiles=$cfg.profiles;units=$units;root=$drive;extras=$extras;pwsh="$PSHOME\powershell.exe"} | ConvertTo-Json -Compress
 } catch { StopDisks; Clean; throw }

@@ -24,8 +24,10 @@ try {
     console.log('[..] Preparando el motor y los discos de trabajo.')
     const { stdout } = await control('iniciar')
     try {
+      const config = JSON.parse(stdout)
+      if (process.argv[2] === 'prueba') console.log('DISCOS ' + JSON.stringify(config.units))
       Object.assign(process.env, {
-        TEXMATES_NATIVE_TEST:'1', TEXMATES_WINDOWS_LAB:JSON.stringify(JSON.parse(stdout)),
+        TEXMATES_NATIVE_TEST:'1', TEXMATES_WINDOWS_LAB:JSON.stringify(config),
         TEXMATES_LOCAL_TEST:'1', TEXMATES_PROJECT_LINKS:'1', PORT:'4193',
         TEXMATES_TEST_ORIGIN:'', TEXMATES_COMPILER_KEY:'',
         TEXMATES_DATA_DIR:join(process.env.LOCALAPPDATA,'TexmatesNativeTest','datos')

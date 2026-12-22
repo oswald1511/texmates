@@ -43,6 +43,13 @@ $lab = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) "TexmatesNative-
 if ($Accion -eq 'crear') {
     if (Test-Path $lab) { throw 'Directorio ocupado.' }
     try {
+        # La cuenta del motor solo necesita leer y ejecutar el arbol protegido.
+        foreach ($sid in $cfg.sids) {
+            & "$env:SystemRoot\System32\icacls.exe" "$app\motor" /grant "*${sid}:RX" | Out-Null
+            if ($LASTEXITCODE) { throw 'Acceso a la raiz del motor.' }
+            & "$env:SystemRoot\System32\icacls.exe" "$app\motor\tex" /grant "*${sid}:(OI)(CI)RX" | Out-Null
+            if ($LASTEXITCODE) { throw 'Acceso al motor de TeX.' }
+        }
         & "$PSScriptRoot\discos-admin.ps1" @params -Action crear
         $cfg | ConvertTo-Json -Compress | Set-Content -LiteralPath $file -Encoding ascii
     } catch {

@@ -185,7 +185,8 @@ async function load(root: string, cache: string, local: string, progress: (messa
   return { ...result, checked }
 }
 
-export function withPackages(root: string, pwsh: string, engine: LatexEngine): LatexEngine {
+export function withPackages(root: string, pwsh: string, engine: LatexEngine, extras?: string): LatexEngine {
+  const localTree = join(extras ?? root, 'tex', 'texmf-local')
   const cache = join(process.env.LOCALAPPDATA!, process.env.TEXMATES_NATIVE_TEST === '1' ? 'TexmatesNativeTest' : 'Texmates', 'texlive-cache')
   const limit = storageLimit()
   const installed = new Set<string>()
@@ -272,13 +273,16 @@ export function withPackages(root: string, pwsh: string, engine: LatexEngine): L
           await run(join(system,'tar.exe'), ['-xf',archive,'-C',dir], { windowsHide:true, timeout:30000 })
           environmentChanged()
           for (const path of p.paths) {
-            const target = join(root,'tex','texmf-local',path)
+            const target = join(localTree,path)
             await mkdir(dirname(target), { recursive:true })
             await copyFile(join(dir,path),target)
           }
           if (p.name === 'cm-super') {
-            const map = join(root,'tex','texmf-var','fonts','map','pdftex','updmap','pdftex.map')
-            const original = await readFile(map,'utf8')
+            const mapPath = 'fonts/map/pdftex/updmap/pdftex.map'
+            const baseMap = join(root,'tex','texmf-var',mapPath)
+            const map = extras ? join(localTree,mapPath) : baseMap
+            const original = await readFile(baseMap,'utf8')
+            await mkdir(dirname(map),{recursive:true})
             const lines = [original]
             for (const path of p.paths.filter(path => /^fonts\/map\/dvips\/cm-super\/cm-super-(t1|ts1)\.map$/.test(path))) {
               lines.push(await readFile(join(dir,path),'utf8'))
