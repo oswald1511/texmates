@@ -86,6 +86,16 @@ imágenes PNG y JPEG. El laboratorio no modifica el motor de producción.
 
 ### Paquetes adicionales en Windows
 
+El perfil `universidad` incluye `cm-super` para incrustar las fuentes EC
+con codificación T1 sin ejecutar generadores externos. La descarga inicial
+de ese paquete fue de unos 62 MiB. `universidad.tex` prueba la cursiva
+de 12 puntos (`ecti1200`). Si ya existe una instalación portátil, preparar
+el perfil antes de iniciar una nueva sesión:
+
+```powershell
+.\servidor\compiler\paquetes.ps1 -TexLive D:\texlive -Perfil universidad
+```
+
 `-ProbarPaquetes` habilita la instalación bajo demanda en la **instalación
 portátil indicada**. Usar una copia de confianza con el perfil universitario,
 `tlmgr` actualizado y GPG en el PATH. Ejecutar de a una prueba por instalación.

@@ -15,8 +15,10 @@ if (!(Test-Path -LiteralPath $manager -PathType Leaf)) { throw 'Falta TeX Live p
 # graphicx pertenece a graphics, TikZ a pgf y el idioma español a babel-spanish.
 $profiles = @{
     universidad = @{
-        packages = 'amsmath','graphics','geometry','babel','babel-spanish','hyperref','booktabs','siunitx','pgf','float'
-        files = 'amsmath.sty','graphicx.sty','geometry.sty','babel.sty','spanish.ldf','hyperref.sty','booktabs.sty','siunitx.sty','tikz.sty','float.sty'
+        # Las métricas EC por sí solas no permiten incrustar la cursiva T1
+        # en AppContainer, donde pdfTeX no puede lanzar un generador de fuentes.
+        packages = 'amsmath','graphics','geometry','babel','babel-spanish','hyperref','booktabs','siunitx','pgf','float','cm-super'
+        files = 'amsmath.sty','graphicx.sty','geometry.sty','babel.sty','spanish.ldf','hyperref.sty','booktabs.sty','siunitx.sty','tikz.sty','float.sty','cm-super-t1.enc','sfti1200.pfb'
     }
     multirow = @{ packages = 'multirow'; files = 'multirow.sty' }
     enumitem = @{ packages = 'enumitem'; files = 'enumitem.sty' }
