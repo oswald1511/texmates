@@ -333,6 +333,10 @@ Si se canceló la desinstalación, cerrar primero el lanzador y usar
 `.\servidor\compiler\diagnostico-windows.ps1 -Retirar <id>` con el identificador
 mostrado. Requiere aprobación de Windows. Solo retira un servicio manual detenido,
 con la ruta y los descriptores esperados y ambos discos desmontados.
+Tras reiniciar Windows, si una única copia temporal del motor tiene los
+dos SID del servicio y los once perfiles del ensayo, también se retiran
+esos perfiles y la copia sin elevar permisos. El directorio de datos del
+editor se conserva por separado. Este procedimiento es manual.
 
 ### Paquetes bajo demanda en el editor de Windows
 

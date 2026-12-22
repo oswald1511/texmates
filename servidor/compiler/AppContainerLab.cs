@@ -68,6 +68,13 @@ public class Native : IDisposable {
   // El dueño de la sesión conserva el SID asignado en las ACL del disco.
   // El almacenamiento privado del perfil se descarta entre trabajos.
   public void ResetProfile(string profile){
+    RemoveProfile(profile);
+    Marshal.ThrowExceptionForHR(CreateAppContainerProfile(profile,profile,profile,IntPtr.Zero,0,out var next));
+    try{
+      if(new SecurityIdentifier(next).Value!=Sid)throw new IOException("Cambió la identidad del perfil");
+    }finally{FreeSid(next);}
+  }
+  public void RemoveProfile(string profile){
     if(!profile.StartsWith("Texmates.Lab.",StringComparison.Ordinal) ||
        !Guid.TryParseExact(profile.Substring("Texmates.Lab.".Length),"N",out _))
       throw new ArgumentException("Perfil no válido");
@@ -79,10 +86,6 @@ public class Native : IDisposable {
     if(result!=unchecked((int)0x80070002))Marshal.ThrowExceptionForHR(result);
     string path=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Packages",profile);
     if(Directory.Exists(path))throw new IOException("El perfil conserva datos del trabajo anterior");
-    Marshal.ThrowExceptionForHR(CreateAppContainerProfile(profile,profile,profile,IntPtr.Zero,0,out var next));
-    try{
-      if(new SecurityIdentifier(next).Value!=Sid)throw new IOException("Cambió la identidad del perfil");
-    }finally{FreeSid(next);}
   }
   GCHandle borrowedSid;
   public Native(string existingSid){
