@@ -1,7 +1,12 @@
 # Para mantenedores: generar el instalador desde la raíz del repositorio.
 param([string]$Compilador = 'ISCC.exe')
 $ErrorActionPreference = 'Stop'
-$iscc = (Get-Command $Compilador -ErrorAction Stop).Source
+$iscc = (Get-Command $Compilador -ErrorAction SilentlyContinue).Source
+if (!$iscc -and $Compilador -eq 'ISCC.exe') {
+    $local = "$env:LOCALAPPDATA\Programs\Inno Setup 7\ISCC.exe"
+    if (Test-Path -LiteralPath $local -PathType Leaf) { $iscc = $local }
+}
+if (!$iscc) { throw 'No se encontró Inno Setup. Indicá la ruta a ISCC.exe con -Compilador.' }
 $root = Split-Path $PSScriptRoot -Parent
 $output = Join-Path $root 'distribucion'
 $stage = Join-Path $output ([guid]::NewGuid().ToString('N'))
