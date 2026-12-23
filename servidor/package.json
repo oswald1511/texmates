@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "tsx src/index.ts",
     "build": "tsc",
-    "test": "npm run build && node --test test/projectWebSocket.test.mjs test/history.test.mjs test/remoteLatex.test.mjs"
+    "test": "npm run build && node --test test/projectWebSocket.test.mjs test/history.test.mjs test/remoteLatex.test.mjs test/administracion.test.mjs"
   },
   "keywords": [
     "automerge",

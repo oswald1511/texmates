@@ -197,7 +197,7 @@ export function withPackages(root: string, pwsh: string, engine: LatexEngine, ex
   let index: Awaited<ReturnType<typeof load>> | undefined
   let nextCheck = 0
   let queue = Promise.resolve()
-  return async (files, progress = () => {}, environmentChanged = () => {}) => {
+  const compile: LatexEngine = async (files, progress = () => {}, environmentChanged = () => {}) => {
     const reserve = budget(async (bytes, names) => {
       progress('Esperando autorización del anfitrión…')
       const message = `Texmates: ${(bytes / 1e6).toFixed(3)} MB acumulados. ¿Descargar ${names.slice(0,8).join(', ')}?`
@@ -244,10 +244,7 @@ export function withPackages(root: string, pwsh: string, engine: LatexEngine, ex
       }
       const missing: Pack[] = []
       if (!pending.size) return 0
-      let projected = expanded
-      for (const file of await readdir(cache)) {
-        if (archiveName.test(file)) projected += (await stat(join(cache,file))).size
-      }
+      let projected = (await packageUsage()).bytes
       for (const p of pending.values()) {
         projected += p.expanded
         const bytes = await readFile(join(cache,p.hash)).catch(() => null)
@@ -326,4 +323,15 @@ export function withPackages(root: string, pwsh: string, engine: LatexEngine, ex
       needed = missing
     }
   }
+  async function packageUsage() {
+    let bytes = expanded
+    const entries = await readdir(cache).catch((e: NodeJS.ErrnoException) => {
+      if (e.code === 'ENOENT') return []
+      throw e
+    })
+    for (const file of entries) if (archiveName.test(file)) bytes += (await stat(join(cache,file))).size
+    return { bytes, limit }
+  }
+  compile.packageUsage = packageUsage
+  return compile
 }

@@ -20,6 +20,7 @@ type Participant = {
 }
 
 const rooms = new Map<string, Map<WebSocket, Participant>>()
+export function participants(id: string) { return rooms.get(id)?.size ?? 0 }
 const colors = ['#a044ca', '#087f67', '#c03862', '#3465c5', '#b45412']
 
 function validName(name: unknown): name is string {

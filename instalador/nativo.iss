@@ -20,12 +20,11 @@ DisableWelcomePage=no
 [Languages]
 Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 [Messages]
-WelcomeLabel2=Prueba experimental. Usá documentos descartables. Se descarga TeX Live, el verificador de PortableGit y un extractor temporal de 7-Zip. Se instala un servicio para dos discos de trabajo. Al abrir Texmates Nativo se instala Tailscale si hace falta y se publica en Internet. Para evitar la publicación elegí Solo local.
+WelcomeLabel2=Prueba experimental. Usá documentos descartables. Se descarga TeX Live, el verificador de PortableGit y un extractor temporal de 7-Zip. Se instala un servicio para dos discos de trabajo. Al abrir Texmates Nativo se instala Tailscale si hace falta y se comparte por Internet. Quien tenga la dirección puede crear proyectos y compilar en tu PC.
 [Files]
 Source: "{#GetEnv('TEXMATES_STAGE')}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 [Icons]
 Name: "{group}\Texmates Nativo"; Filename: "{app}\Texmates.exe"; WorkingDir: "{app}"
-Name: "{group}\Solo local"; Filename: "{app}\Texmates.exe"; Parameters: "local"; WorkingDir: "{app}"
 [UninstallDelete]
 Type: files; Name: "{app}\admin\fallo.txt"
 Type: filesandordirs; Name: "{app}\motor\descargas"

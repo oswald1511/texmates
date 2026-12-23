@@ -5,6 +5,24 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { publicOrigin, share } from './funnel-nativo.mjs'
 import { installTailscale, SetupError } from './instalar-tailscale.mjs'
+import { createInterface } from 'node:readline'
+
+// El panel es el padre del servidor. Solo sus tuberías transportan estos datos.
+function administration(panel) {
+  const input = createInterface({input:process.stdin})
+  let pending = Promise.resolve()
+  input.on('line', line => {
+    pending = pending.then(async () => {
+      const remove = /^DELETE ([1-9A-HJ-NP-Za-km-z]{10,64}) ([A-Za-z0-9+/=]{1,512})$/.exec(line)
+      if (remove) {
+        const ok = await panel.remove(remove[1],Buffer.from(remove[2],'base64').toString('utf8'))
+        if (!ok) { console.log('PANEL CONFLICT'); return }
+      } else if (line !== 'LIST') return
+      console.log('PANEL '+Buffer.from(JSON.stringify(await panel.summary())).toString('base64'))
+    }).catch(() => console.log('PANEL ERROR'))
+  })
+  return () => { input.close(); return pending }
+}
 
 const development = process.argv[3] === '--repositorio'
 const dir = development ? join(process.env.ProgramFiles,'TexmatesNativeTest') : import.meta.dirname
@@ -19,7 +37,8 @@ try {
   await once(lock,'listening')
   owns = true
   {
-    const sharing = process.argv[2] === 'compartir'
+    const sharing = process.argv[2] !== 'prueba'
+    if (sharing && process.argv[2] !== 'compartir') throw new SetupError('Abrí Texmates desde Inicio.')
     const setup = new AbortController()
     const closed = new Promise(resolve => {
       process.stdin.once('end',resolve)
@@ -39,9 +58,11 @@ try {
         TEXMATES_NATIVE_TEST:'1', TEXMATES_WINDOWS_LAB:JSON.stringify(config),
         TEXMATES_LOCAL_TEST:'1', TEXMATES_PROJECT_LINKS:'1', PORT:'4193',
         TEXMATES_TEST_ORIGIN:origin, TEXMATES_COMPILER_KEY:'', TEXMATES_NATIVE_SHARE:sharing ? '1' : '',
-        TEXMATES_DATA_DIR:join(process.env.LOCALAPPDATA,'TexmatesNativeTest',development ? 'ensayo-funnel' : sharing ? 'compartidos' : 'datos')
+        TEXMATES_DATA_DIR:join(process.env.LOCALAPPDATA,'TexmatesNativeTest',!sharing ?
+          (development ? 'ensayo-administracion' : 'ensayo-interno') : development ? 'ensayo-funnel' : 'compartidos')
       })
-      const {httpServer,repo} = development ? await import('../servidor/dist/index.js') : await import('./servidor/dist/index.js')
+      const {httpServer,repo,hostPanel} = development ? await import('../servidor/dist/index.js') : await import('./servidor/dist/index.js')
+      const finishPanel = administration(hostPanel)
       try {
         if (!httpServer.listening) await once(httpServer,'listening')
         if (sharing) {
@@ -53,6 +74,7 @@ try {
         }
       } finally {
         httpServer.close()
+        await finishPanel()
         await repo.shutdown()
       }
     } finally { await control('detener') }

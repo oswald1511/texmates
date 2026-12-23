@@ -7,6 +7,9 @@ using System.Text.RegularExpressions;
 using System.Windows.Forms;
 
 sealed class PanelTexmates : Form {
+#if LOCAL
+    readonly Administracion admin = new Administracion();
+#endif
     readonly NotifyIcon tray = new NotifyIcon();
     readonly Label state = new Label(), detail = new Label(), hint = new Label();
     readonly Button open = new Button(), stop = new Button();
@@ -48,6 +51,16 @@ sealed class PanelTexmates : Form {
         hint.Text = "Cerrar esta ventana o el navegador mantiene el servidor activo.";
         hint.SetBounds(26,203,428,50);
         Controls.AddRange(new Control[]{state,detail,open,stop,hint});
+#if LOCAL
+        admin.SetBounds(26,254,428,126);
+        admin.Visible = false;
+        Controls.Add(admin);
+        admin.Send = command => {
+            if(stopping || finished || server.HasExited) return false;
+            try { server.StandardInput.WriteLine(command); return true; }
+            catch(IOException) { return false; }
+        };
+#endif
         var menu = new ContextMenuStrip();
         menu.Items.Add("Mostrar Texmates",null,delegate { Restore(); });
         menu.Items.Add(editor);
@@ -85,9 +98,8 @@ sealed class PanelTexmates : Form {
     }
     void StartServer() {
 #if LOCAL
-        Status("Iniciando laboratorio","Preparando el compilador de Windows…");
-        string script = Environment.GetCommandLineArgs().Length == 2 && Environment.GetCommandLineArgs()[1] == "local"
-            ? "nativo.mjs" : "nativo.mjs compartir";
+        Status("Iniciando Texmates","Preparando la conexión con Tailscale…");
+        string script = "nativo.mjs compartir";
 #else
         Status("Iniciando servidor","Preparando la conexión con Tailscale…");
         string script = "texmates.mjs panel";
@@ -116,6 +128,7 @@ sealed class PanelTexmates : Form {
         if(stopping || finished) return;
         if(line.StartsWith("[ERROR] ")) error = line.Substring(8);
 #if LOCAL
+        if(line.StartsWith("PANEL ")) { admin.Receive(line.Substring(6)); return; }
         var auth = Regex.Match(line,@"^AUTORIZAR (SESION|FUNNEL) (https://(?:login|controlplane)\.tailscale\.com/[a-zA-Z0-9./?=_&%-]+)$");
         if(address == null && auth.Success) {
             bool login = auth.Groups[1].Value == "SESION";
@@ -134,11 +147,9 @@ sealed class PanelTexmates : Form {
             address = line.Substring("COMPARTIENDO ".Length);
             Status("Compartiendo",address + "\nCualquiera con esta dirección puede crear proyectos en tu PC.");
             open.Enabled = editor.Enabled = true;
-            Browse(address);
-        } else if(line == "LOCAL http://127.0.0.1:4193") {
-            address = line.Substring(6);
-            Status("Solo en esta PC",address + "\nUsá únicamente documentos de prueba.");
-            open.Enabled = editor.Enabled = true;
+            ClientSize = new Size(480,396);
+            admin.Visible = true;
+            admin.Start();
             Browse(address);
         } else if(line.StartsWith("[..] ")) detail.Text = line.Substring(5);
 #else
@@ -166,6 +177,9 @@ sealed class PanelTexmates : Form {
         if(finished) { Close(); return; }
         if(stopping) return;
         stopping = true;
+#if LOCAL
+        admin.Finish();
+#endif
         Restore();
         Status("Cerrando servidor","Guardando los cambios y cerrando la conexión…");
         stop.Enabled = open.Enabled = editor.Enabled = false;
@@ -173,6 +187,9 @@ sealed class PanelTexmates : Form {
     }
     void Exited() {
         finished = true;
+#if LOCAL
+        admin.Finish();
+#endif
         if(stopping) { Close(); return; }
         Restore();
         Status("Servidor detenido",error ?? "Se interrumpió la conexión. Volvé a abrir Texmates.");

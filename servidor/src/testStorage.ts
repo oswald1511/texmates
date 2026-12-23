@@ -4,7 +4,7 @@ import { join } from 'node:path'
 
 export type StorageFailure = 'quota' | 'disk'
 
-async function storedBytes(directory: string): Promise<number> {
+export async function storedBytes(directory: string): Promise<number> {
   const entries = await readdir(directory, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT') return []
     throw error
@@ -41,6 +41,16 @@ export class TestStorage extends NodeFSStorageAdapter {
     return this.failed
   }
 
+  get usage() {
+    return { bytes: this.bytes, limit: this.maximum, failure: this.failed }
+  }
+
+  async documentBytes(id: string) {
+    if (!/^[1-9A-HJ-NP-Za-km-z]{10,64}$/.test(id)) throw Error('Proyecto inválido')
+    // Distribución en disco de NodeFSStorageAdapter: prefijo de dos caracteres.
+    return storedBytes(join(this.directory, id.slice(0,2), id.slice(2)))
+  }
+
   override save(key: string[], binary: Uint8Array) {
     return this.mutate(async () => {
       const previous = await super.load(key)
@@ -63,10 +73,13 @@ export class TestStorage extends NodeFSStorageAdapter {
   }
 
   override removeRange(keyPrefix: string[]) {
+    const wholeDocument = keyPrefix.length === 1 && /^[1-9A-HJ-NP-Za-km-z]{10,64}$/.test(keyPrefix[0])
     return this.mutate(async () => {
       await super.removeRange(keyPrefix)
       this.bytes = await storedBytes(this.directory)
-    })
+      if (wholeDocument && this.failed === 'quota' && this.bytes < this.maximum) this.failed = null
+    }, wholeDocument || (keyPrefix.length === 2 &&
+      ['snapshot','incremental','sync-state'].includes(keyPrefix[1])))
   }
 
   private fail(reason: StorageFailure) {
@@ -74,13 +87,15 @@ export class TestStorage extends NodeFSStorageAdapter {
     this.onFailure(reason)
   }
 
-  private mutate(operation: () => Promise<void>) {
+  private mutate(operation: () => Promise<void>, releaseSpace = false) {
     const pending = this.queue.then(async () => {
-      if (this.failed) throw new Error('El almacenamiento de prueba está cerrado a cambios')
+      if (this.failed && !(releaseSpace && this.failed === 'quota')) {
+        throw new Error('El almacenamiento de prueba está cerrado a cambios')
+      }
       try {
         await operation()
       } catch (error) {
-        if (!this.failed) this.fail('disk')
+        if (!this.failed || releaseSpace) this.fail('disk')
         throw error
       }
     })

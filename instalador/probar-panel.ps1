@@ -4,6 +4,10 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 $dir = New-Item -ItemType Directory -Path (Join-Path $env:TEMP "texmates-panel-$([guid]::NewGuid().ToString('N'))")
 function Field($name) { $form.GetType().GetField($name,'Instance,NonPublic').GetValue($form) }
+function AdminField($name) {
+    $admin = Field 'admin'
+    $admin.GetType().GetField($name,'Instance,NonPublic').GetValue($admin)
+}
 function Until($check) {
     $end = (Get-Date).AddSeconds(12)
     do {
@@ -15,12 +19,22 @@ function Until($check) {
 }
 try {
     $define = if ($Nativo) { '/define:LOCAL' } else { '/define:STANDARD' }
-    & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /codepage:65001 $define "/out:$dir\Texmates.exe" "$PSScriptRoot\Panel.cs"
+    & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /codepage:65001 /r:System.Web.Extensions.dll $define "/out:$dir\Texmates.exe" "$PSScriptRoot\Panel.cs" "$PSScriptRoot\Administracion.cs"
     if ($LASTEXITCODE) { throw 'Error al compilar el panel.' }
     Copy-Item (Get-Command node.exe).Source $dir.FullName
     @'
 import fs from 'node:fs'
+import {createInterface} from 'node:readline'
 const native = process.argv[2] === 'compartir'
+let projects = [{id:'abcdefghijkm',name:'Trabajo '+String.fromCharCode(241),documents:128,images:2048,users:2}]
+createInterface({input:process.stdin}).on('line',line=>{
+  if(line.startsWith('DELETE ')) {
+    if(line!=='DELETE '+projects[0].id+' '+Buffer.from(projects[0].name).toString('base64')) process.exit(10)
+    projects=[]
+  }
+  const data={projects,maxProjects:30,storage:{bytes:projects.length*128,limit:128,failure:projects.length?'quota':null},packages:{bytes:12345,limit:2000000000}}
+  console.log('PANEL '+Buffer.from(JSON.stringify(data)).toString('base64'))
+})
 console.log((native ? 'AUTORIZAR SESION ' : '')+'https://login.tailscale.com/a/demo')
 let next = false
 const timer = setInterval(() => {
@@ -61,6 +75,39 @@ process.stdin.resume().once('end', () => {
     Until { (Field 'state').Text -eq 'Compartiendo' }
     $expected = if ($Nativo) { 'https://demo.example.ts.net:8443' } else { 'https://demo.example.ts.net' }
     if ($opened[1] -ne $expected -or !(Field 'tray').Visible -or (Field 'authorization')) { throw 'Inicio incorrecto.' }
+    if ($Nativo) {
+        Until { (AdminField 'totals').Text -match 'Cuota agotada' }
+        $window=AdminField 'window'
+        $timer=New-Object Windows.Forms.Timer
+        $timer.Interval=100
+        $result=@{phase=0;error=$null}
+        $endAdmin=(Get-Date).AddSeconds(8)
+        $timer.add_Tick({
+            try {
+                if ((Get-Date) -gt $endAdmin) {throw 'Tiempo agotado en administracion'}
+                if (!(AdminField 'refresh').Enabled) {return}
+                if (!$result.phase) {
+                    $list=AdminField 'list'
+                    if ($list.Items.Count -ne 1) {throw 'Lista incorrecta'}
+                    $list.Items[0].Selected=$true
+                    (AdminField 'confirm').Text='Trabajo'
+                    if ((AdminField 'remove').Enabled) {throw 'Se acepto un nombre parcial'}
+                    (AdminField 'confirm').Text='Trabajo '+[char]241
+                    if (!(AdminField 'remove').Enabled) {throw 'Nombre exacto rechazado'}
+                    $result.phase=1
+                    (AdminField 'remove').PerformClick()
+                } else {
+                    if ((AdminField 'list').Items.Count -or (AdminField 'totals').Text -notmatch '0/30') {throw 'Borrado incorrecto'}
+                    $result.phase=2
+                    $window.Close()
+                }
+            } catch { $result.error=$_.Exception.Message; $window.Close() }
+        })
+        $timer.Start()
+        try { (AdminField 'manage').PerformClick() } finally { $timer.Dispose() }
+        if ($result.error -or $result.phase -ne 2) {throw "Administracion: $($result.error)"}
+        'OK: panel privado, cuota, lista, confirmacion y borrado.'
+    }
     $form.Close()
     if ($form.Visible -or (Field 'server').HasExited) { throw 'Se interrumpio el servidor.' }
     (Field 'editor').PerformClick()

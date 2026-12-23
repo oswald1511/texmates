@@ -8,6 +8,8 @@ import { openHistory } from './history.js'
 import { createCompiler } from './remoteLatex.js'
 import type { LatexEngine } from './latexEngine.js'
 import type { WebSocket } from 'ws'
+import { storedBytes } from './testStorage.js'
+import { participants } from './presence.js'
 
 export type ProjectGrant = { id: string; role: 'edit' | 'view' }
 type ProjectKeys = { editHash: string; view: string; name?: string; deleting?: boolean }
@@ -104,6 +106,7 @@ export async function createProjectLinks(repo: Repo, origin: string, file: strin
   // Si se interrumpió la limpieza, terminarla antes de aceptar conexiones.
   for (const [id, project] of keys) if (project.deleting) await purge(id)
   function history(id: string) {
+    if (!keys.has(id) || keys.get(id)?.deleting) throw Error('Proyecto eliminado')
     let pending = histories.get(id)
     if (!pending) {
       pending = openHistory(repo, id, versions(id), directory(id))
@@ -113,6 +116,50 @@ export async function createProjectLinks(repo: Repo, origin: string, file: strin
     return pending
   }
   let queue = Promise.resolve()
+
+  async function removeProject(id: string, project: ProjectKeys) {
+    const opened = histories.get(id)
+    const state = opened && await opened.catch(() => undefined)
+    const remove = async () => {
+      const deleting = { ...project, deleting: true }
+      keys.set(id,deleting)
+      try { await persist(id, deleting) }
+      catch (error) { keys.set(id,project); throw error }
+      compiler?.forget(id)
+      for (const socket of sockets.get(id) ?? []) socket.close(4004, 'Proyecto eliminado')
+      sockets.delete(id)
+      state?.dispose()
+      histories.delete(id)
+      await purge(id)
+    }
+    // Un documento cerrado se puede purgar incluso si la cuota impide abrirlo.
+    if (state) await state.serialize(remove)
+    else await remove()
+  }
+
+  const displayName = (id: string, project: ProjectKeys) => project.name || `Sin nombre · ${id.slice(-8)}`
+  // Solo para el proceso del panel. No se registran rutas HTTP de administración.
+  async function listProjects(measure: (id: string) => Promise<number>) {
+    await queue
+    const projects = []
+    for (const [id, project] of keys) {
+      if (project.deleting) continue
+      projects.push({ id, name: displayName(id,project), documents: await measure(id),
+        images: await storedBytes(directory(id)), users: participants(id) })
+    }
+    return { projects, maxProjects }
+  }
+
+  function deleteFromPanel(id: string, confirmation: string) {
+    const pending = queue.then(async () => {
+      const project = keys.get(id)
+      if (!project || project.deleting || confirmation !== displayName(id,project)) return false
+      await removeProject(id, project)
+      return true
+    })
+    queue = pending.then(() => {}, () => {})
+    return pending
+  }
 
   function grant(id: string, token: string): ProjectGrant | null {
     const project = keys.get(id)
@@ -200,18 +247,7 @@ export async function createProjectLinks(repo: Repo, origin: string, file: strin
           return
         }
         if (req.method === 'POST') await persist(id, { ...project, name })
-        else {
-          const state = await history(id)
-          await state.serialize(async () => {
-            await persist(id, { ...project, deleting: true })
-            compiler?.forget(id)
-            for (const socket of sockets.get(id) ?? []) socket.close(4004, 'Proyecto eliminado')
-            sockets.delete(id)
-            state.dispose()
-            histories.delete(id)
-            await purge(id)
-          })
-        }
+        else await removeProject(id, project)
         res.writeHead(204).end()
       })
       queue = pending.catch(() => {})
@@ -303,6 +339,7 @@ export async function createProjectLinks(repo: Repo, origin: string, file: strin
   }
 
   return {
+    listProjects, deleteFromPanel,
     connect,
     handleRequest,
     watch: async (id: string, socket: WebSocket) => (await history(id)).watch(socket),

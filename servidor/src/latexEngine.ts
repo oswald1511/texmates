@@ -8,4 +8,5 @@ export type LatexResult =
 export type LatexEngine = {
   (files: LatexFiles, progress?: (message: string) => void, environmentChanged?: () => void): Promise<LatexResult>
   convertFigure?: (pdf: Buffer) => Promise<Buffer>
+  packageUsage?: () => Promise<{ bytes: number; limit: number }>
 }

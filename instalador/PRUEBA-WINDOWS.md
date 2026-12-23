@@ -20,7 +20,11 @@ Home y el primer inicio en una PC limpia están en evaluación.
    de acuerdo, iniciá sesión en Tailscale y autorizá Funnel desde el panel.
    Esto publica el editor en Internet por HTTPS en el puerto 8443. Cualquiera
    con la dirección de inicio puede crear proyectos y compilar en tu PC.
-   **Solo local** permite probar sin publicar y usa proyectos separados.
+   En la ventana de Windows, **Administrar proyectos** muestra los proyectos
+   del anfitrión y el espacio ocupado. La lista no se publica en el navegador.
+   Para eliminar un proyecto, seleccionalo y escribí su nombre exacto. Se
+   eliminan también los archivos y el historial. Si se alcanza la cuota de
+   documentos, liberá espacio desde este panel y recargá el editor.
 5. Cuando se abra el navegador, creá un documento y pulsá **Compilar PDF**.
    Desde el editor, mandale el enlace de edición a un compañero por privado.
    Probá también el enlace de lectura en una ventana privada.

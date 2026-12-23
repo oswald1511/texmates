@@ -97,6 +97,16 @@ const projectLinks = useProjectLinks
     id => storageAdapter.removeRange([id]), engine, nativeShare)
   : null
 const hasAssets = projectLinks?.hasAssets ?? testAccess?.hasSession
+export const hostPanel = windowsLab && projectLinks && limitedStorage ? {
+  async summary() {
+    return {
+      ...await projectLinks.listProjects(id => limitedStorage.documentBytes(id)),
+      storage: limitedStorage.usage,
+      packages: await engine?.packageUsage?.(),
+    }
+  },
+  remove: projectLinks.deleteFromPanel,
+} : null
 const testFrontend = hasAssets
   ? await createTestFrontend(join(__dirname, '..', '..', 'cliente', `dist-${testName}`), hasAssets)
   : null

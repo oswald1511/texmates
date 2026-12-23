@@ -11,7 +11,7 @@ if ($cfg.session -cnotmatch '^[a-f0-9]{32}$' -or $cfg.owner -ne [Security.Princi
 $service = "TexmatesNative-$($cfg.session)"
 $boot = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToUniversalTime().Ticks.ToString()
 $files = @("$app\admin\laboratorio.json","$app\motor\tex\bin\windows\pdflatex.exe",
-    "$app\motor\worker.dll","$base\datos\prueba-enlaces-4193-proyectos.json","$base\texlive-cache\current")
+    "$app\motor\worker.dll","$base\ensayo-interno\prueba-enlaces-4193-proyectos.json","$base\texlive-cache\current")
 function Confirm-Idle {
     if ((Get-Service $service).Status -ne 'Stopped' -or
         (Get-NetTCPConnection -LocalPort 4193 -State Listen -ErrorAction SilentlyContinue)) {

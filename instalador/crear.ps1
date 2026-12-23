@@ -26,7 +26,7 @@ Push-Location $root
 try {
     New-Item -ItemType Directory -Path $server -Force | Out-Null
     $define = if ($TexLiveExperimental) {'/define:LOCAL'} else {'/define:PUBLIC'}
-    & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /codepage:65001 $define "/out:$stage\Texmates.exe" "$PSScriptRoot\Panel.cs"
+    & "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /codepage:65001 /r:System.Web.Extensions.dll $define "/out:$stage\Texmates.exe" "$PSScriptRoot\Panel.cs" "$PSScriptRoot\Administracion.cs"
     if ($LASTEXITCODE) { throw 'No se pudo compilar el panel de Texmates.' }
     if (-not (Test-Path $zip)) {
         Invoke-WebRequest "https://nodejs.org/dist/v22.24.0/$node.zip" -OutFile $zip

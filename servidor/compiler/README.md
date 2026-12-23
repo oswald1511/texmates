@@ -398,9 +398,10 @@ Windows, Inno Setup 7, Node y los recursos de compilación del cliente:
 .\instalador\crear.ps1 -TexLiveExperimental D:\ruta\al\motor-portatil
 ```
 
-El resultado `distribucion\Texmates-Nativo-Lab.exe` incluye Node, el panel,
-pdfLaTeX, BibTeX, pdftoppm y una copia de gpgv con sus DLL. El instalador se
-genera a partir de herramientas locales de confianza. Antes de distribuirlo
+El resultado `distribucion\Texmates-Nativo-Lab.exe` incluye Node y el panel.
+Durante la instalación se descargan y verifican los paquetes de TeX Live,
+PortableGit y 7-Zip para preparar pdfLaTeX, BibTeX, pdftoppm y gpgv.
+El empaquetado requiere el catálogo firmado en la caché nativa. Antes de distribuirlo
 hay que revisar las licencias, las obligaciones sobre código fuente, las
 versiones de las dependencias y la firma de los binarios.
 
@@ -411,8 +412,13 @@ con Explorer y una única identidad interactiva identificable. El instalador
 registra el resultado del auxiliar; el código 42 significa que falló la
 preparación del servicio. Desinstalar antes de repetir la instalación.
 
-El panel abre `http://127.0.0.1:4193` sin Funnel ni elevación. Usa Windows
-PowerShell de 64 bits sin cambiar directivas de ejecución. La cuenta interactiva
+El panel abre la dirección HTTPS de Funnel en 8443 sin elevación. El editor
+usa un puerto efímero de loopback. El panel solicita la lista y el borrado por
+las tuberías privadas del proceso, sin rutas web ni enlaces de acceso. El nombre
+se comprueba en el servidor. La cuota de documentos permite purgar proyectos
+y retoma las escrituras cuando el uso queda por debajo del límite. Un error de
+disco conserva el bloqueo. Se usa Windows PowerShell de 64 bits con la directiva
+RemoteSigned limitada al proceso. La cuenta interactiva
 puede consultar, iniciar y detener el servicio. El motor se ejecuta directamente
 desde Program Files. Dos letras temporales apuntan al motor de solo lectura
 y a `%LOCALAPPDATA%\TexmatesNativeTest\extras-<id>` para los bloqueos y
@@ -420,10 +426,13 @@ los paquetes expandidos de la sesión. Los dos discos usan otras dos letras.
 Al detener se desmontan los discos y se retiran los perfiles y los extras.
 Tras una interrupción, el siguiente inicio espera la liberación de los bloqueos
 de compilación, detiene el servicio anterior y vuelve a montar los discos.
-Antes de escuchar en 4193 se limpian los trabajos abandonados de ambos discos.
+Antes de aceptar conexiones se limpian los trabajos abandonados de ambos discos.
 Para desinstalar, salir del panel y autorizar el retiro. Los proyectos y
 la caché se conservan en `%LOCALAPPDATA%\TexmatesNativeTest`.
 
+El puerto 4193 se reserva para pruebas internas. `node servidor/test/panel-nativo.mjs`
+usa el código compilado del repositorio y una carpeta descartable separada
+(`ensayo-administracion`) para validar el canal privado y la recuperación de cuota.
 Con la edición instalada y el panel cerrado, `node servidor/test/nativo-instalado.mjs`
 ejecuta el flujo de Chrome con datos de prueba, solicita `cancel`, termina
 abruptamente el proceso Node tras detectar `main.log` y antes del PDF, y vuelve a abrirlo
