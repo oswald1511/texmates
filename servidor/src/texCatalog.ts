@@ -115,11 +115,12 @@ async function load(root: string, cache: string, local: string, progress: (messa
     const path = join(dir, db)
     const portable = process.env.TEXMATES_WINDOWS_LAB && process.env.TEXMATES_NATIVE_TEST === '1'
     const absolute = join(base, 'gpg', 'pubring.gpg').replace(/\\/g, '/')
-    const key = portable ? absolute : absolute.replace(/^([A-Z]):/, (_, d) => '/' + d.toLowerCase())
+    const key = portable ? './pubring.gpg' : absolute.replace(/^([A-Z]):/, (_, d) => '/' + d.toLowerCase())
     const verifier = portable
       ? join(root,'verify','usr','bin','gpgv.exe') : join(process.env.ProgramFiles!, 'Git/usr/bin/gpgv.exe')
     await run(verifier,
-      ['--keyring', key, path + '.sha512.asc', path + '.sha512'], { windowsHide: true })
+      ['--keyring', key, path + '.sha512.asc', path + '.sha512'],
+      { windowsHide: true, cwd: portable ? join(base,'gpg') : undefined })
     const bytes = await readFile(path)
     if ((await readFile(path + '.sha512','utf8')).trim() !== digest(bytes) + '  ' + db) throw Error()
     const release = /^depend release\/\d+$/m.exec(local)?.[0]

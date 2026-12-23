@@ -10,7 +10,7 @@ const development = process.argv[3] === '--repositorio'
 const dir = development ? join(process.env.ProgramFiles,'TexmatesNativeTest') : import.meta.dirname
 const shell = join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
 const run = promisify(execFile)
-const control = action => run(shell, ['-NoProfile','-NonInteractive','-File',join(dir,'nativo.ps1'),action],
+const control = action => run(shell, ['-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned','-File',join(dir,'nativo.ps1'),action],
   { windowsHide:true, cwd:dir })
 const lock = createServer(socket => socket.destroy())
 let owns = false

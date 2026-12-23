@@ -24,6 +24,21 @@ trap {
 Add-Type -LiteralPath "$app\motor\worker.dll"
 if ($Accion -eq 'crear') {
     if (Test-Path -LiteralPath $file) { throw 'Desinstalar la version anterior.' }
+    # El motor se descarga solo en una instalacion nueva y protegida.
+    $start = New-Object System.Diagnostics.ProcessStartInfo
+    $start.FileName = "$app\node.exe"
+    $start.WorkingDirectory = $PSScriptRoot
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.EnvironmentVariables.Clear()
+    $start.EnvironmentVariables['SystemRoot'] = $env:SystemRoot
+    $start.EnvironmentVariables['PATH'] = "$env:SystemRoot\System32"
+    $start.EnvironmentVariables['TEMP'] = $PSScriptRoot
+    $start.EnvironmentVariables['TMP'] = $PSScriptRoot
+    $start.Arguments = 'motor-web.mjs "..\motor" paquetes.json'
+    $child = [Diagnostics.Process]::Start($start)
+    $child.WaitForExit()
+    if ($child.ExitCode -ne 0) { throw 'Error al preparar el motor de TeX Live.' }
     # La cuenta interactiva puede diferir de la que autoriza el instalador.
     $sessionId = [Diagnostics.Process]::GetCurrentProcess().SessionId
     $shell = @(Get-CimInstance Win32_Process -Filter "Name='explorer.exe' AND SessionId=$sessionId" |

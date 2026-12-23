@@ -72,7 +72,7 @@ export function createWindowsLab(config: string, origin: string,
     const unit = units[slot]
     const marker = `${session}-${slot}`
     const parent = `${unit}\\job`
-    const launch = (path: string) => run(pwsh, ['-NoProfile', '-NonInteractive', '-File', script,
+    const launch = (path: string) => run(pwsh, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'RemoteSigned', '-File', script,
       root, path, sids[slot], profiles[slot], marker, ...(extras ? ['-Extras',extras] : []),
       ...(figure && path !== parent ? ['-Figure'] : [])],
     { windowsHide: true, timeout: 75_000 })
