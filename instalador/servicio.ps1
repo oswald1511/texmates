@@ -6,7 +6,7 @@ if ($PSScriptRoot -ne "$app\admin" -or ![Environment]::Is64BitProcess -or
     !([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     throw 'Ubicacion o permisos incorrectos.'
 }
-foreach ($path in $app,"$app\admin","$app\motor","$app\motor\worker.dll","$app\admin\DiskService.exe","$app\admin\discos-admin.ps1") {
+foreach ($path in $app,"$app\admin","$app\motor","$app\motor\worker.dll") {
     if ((Get-Item -LiteralPath $path).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Enlace inesperado.' }
 }
 $file = "$app\admin\laboratorio.json"
@@ -48,30 +48,14 @@ if ($Accion -eq 'crear') {
     $profiles = @(foreach ($i in 0,1) { 'Texmates.Lab.'+[guid]::NewGuid().ToString('N') })
     $sids = @($profiles | ForEach-Object { [Texmates.Lab.Native]::ProfileSid($_) })
     $cfg = @{session=[guid]::NewGuid().ToString('N');sids=$sids;profiles=$profiles;owner=$owners[0]}
-} else {
-    if (!(Test-Path -LiteralPath $file)) { return }
-    if ((Get-Item -LiteralPath $file).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Configuracion inesperada.' }
-    $cfg = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
-}
-$params = @{Id=$cfg.session;Owner=$cfg.owner;Profiles=$cfg.sids;Servicio=$true;Editor=$true;Instalado=$true}
-$lab = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) "TexmatesNative-$($cfg.session)"
-if ($Accion -eq 'crear') {
-    if (Test-Path $lab) { throw 'Directorio ocupado.' }
-    try {
-        # La cuenta del motor solo necesita leer y ejecutar el arbol protegido.
-        foreach ($sid in $cfg.sids) {
-            & "$env:SystemRoot\System32\icacls.exe" "$app\motor" /grant "*${sid}:RX" | Out-Null
-            if ($LASTEXITCODE) { throw 'Acceso a la raiz del motor.' }
-            & "$env:SystemRoot\System32\icacls.exe" "$app\motor\tex" /grant "*${sid}:(OI)(CI)RX" | Out-Null
-            if ($LASTEXITCODE) { throw 'Acceso al motor de TeX.' }
-        }
-        & "$PSScriptRoot\discos-admin.ps1" @params -Action crear
-        $cfg | ConvertTo-Json -Compress | Set-Content -LiteralPath $file -Encoding ascii
-    } catch {
-        if (Test-Path $lab) { & "$PSScriptRoot\discos-admin.ps1" @params -Action retirar }
-        throw
+    # La cuenta del motor solo necesita leer y ejecutar el arbol protegido.
+    foreach ($sid in $cfg.sids) {
+        & "$env:SystemRoot\System32\icacls.exe" "$app\motor" /grant "*${sid}:RX" | Out-Null
+        if ($LASTEXITCODE) { throw 'Acceso a la raiz del motor.' }
+        & "$env:SystemRoot\System32\icacls.exe" "$app\motor\tex" /grant "*${sid}:(OI)(CI)RX" | Out-Null
+        if ($LASTEXITCODE) { throw 'Acceso al motor de TeX.' }
     }
-} else {
-    & "$PSScriptRoot\discos-admin.ps1" @params -Action retirar -Recuperar
+    $cfg | ConvertTo-Json -Compress | Set-Content -LiteralPath $file -Encoding ascii
+} elseif (Test-Path -LiteralPath $file) {
     Remove-Item -LiteralPath $file
 }

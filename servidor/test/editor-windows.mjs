@@ -1,4 +1,4 @@
-// El entorno del laboratorio se limita a este proceso y sus dos discos.
+// El entorno del laboratorio se limita a este proceso y sus dos carpetas.
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'

@@ -11,8 +11,7 @@ Home y el primer inicio en una PC limpia están en evaluación.
    No necesitás cuenta de GitHub, Git, una máquina virtual ni instalar LaTeX.
 2. El instalador todavía no tiene firma digital. Si Windows lo bloquea, frená
    la prueba y anotá el mensaje. No desactives las protecciones del equipo.
-3. Ejecutá el instalador. Windows pedirá permiso para instalar el servicio
-   que administra dos discos de trabajo. La descarga puede tardar varios
+3. Ejecutá el instalador. Windows pedirá permiso para instalar el motor protegido. Las compilaciones usan dos carpetas temporales. La descarga puede tardar varios
    minutos: se verifican 135 paquetes de TeX Live, PortableGit y el extractor
    temporal de 7-Zip. Se conservan los componentes necesarios en la PC.
 4. En Inicio, abrí **Texmates Nativo** como usuario normal. Para compartir,

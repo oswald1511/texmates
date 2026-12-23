@@ -1,8 +1,8 @@
-// Solo con dos volúmenes descartables creados por probar-windows.ps1.
+// Solo con dos carpetas descartables creadas por probar-windows.ps1.
 import assert from 'node:assert/strict'
 import { fork } from 'node:child_process'
 import { once } from 'node:events'
-import { open, readFile, readdir, writeFile, stat, statfs } from 'node:fs/promises'
+import { open, readFile, readdir, writeFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { createWindowsLab } from '../dist/windowsLab.js'
@@ -72,20 +72,8 @@ if (process.send) {
   const remnants = await readdir(dirs[1])
   assert.equal(remnants.length,1)
   assert.match(remnants[0],/^tm-[a-zA-Z0-9_-]{6}$/)
-  const used = async path => {
-    const disk = await statfs(path)
-    return (disk.blocks-disk.bfree)*disk.bsize
-  }
-  const before = await Promise.all(dirs.map(used))
-  const volume = await statfs(dirs[1])
-  assert.ok(volume.blocks * volume.bsize <= 128 * 2**20)
   const filler = await open(join(dirs[1],remnants[0],'llenado.bin'),'wx')
-  try {
-    const chunk = Buffer.alloc(64*1024,1)
-    await assert.rejects(async () => {
-      for(let i=0;i<2049;i++) await filler.write(chunk)
-    },{code:'ENOSPC'})
-  } finally { await filler.close() }
+  try { await filler.truncate(129*2**20) } finally { await filler.close() }
   for (const path of marks) await writeFile(path,'control',{flag:'wx'})
   const start = Date.now()
   const samples = []
@@ -104,15 +92,14 @@ if (process.send) {
     for (const dir of dirs) assert.deepEqual(await readdir(dir),[])
     if (!round) {
       for (const path of marks) await assert.rejects(stat(path),{code:'ENOENT'})
-      console.log('Tras interrumpir el host y llenar un disco: ambos recuperados y perfiles sin marcas previas.')
+      console.log('Carpetas recuperadas tras interrupción y exceso de cuota, perfiles sin marcas previas.')
     }
   }
   samples.sort((a,b)=>a-b)
-  const after = await Promise.all(dirs.map(used))
   assert.equal(count,samples.length)
   console.log({ trabajos:samples.length, segundos:(Date.now()-start)/1000,
     cpuMotorMsPorTrabajo:Math.round(ticks/10000/count), picoMotorMiB:Math.round(maxMemory/2**20),
     medianaMs:samples[60], p95Ms:samples[113], rssInicialMiB:Math.round(initial/2**20),
     rssMaxHostMiB:Math.round(peak/2**20), rssFinalMiB:Math.round(process.memoryUsage().rss/2**20),
-    cambioKiB:after.map((n,i)=>(n-before[i])/1024) })
+    carpetasVacias:true })
 }

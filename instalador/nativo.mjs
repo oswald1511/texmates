@@ -28,7 +28,7 @@ const development = process.argv[3] === '--repositorio'
 const dir = development ? join(process.env.ProgramFiles,'TexmatesNativeTest') : import.meta.dirname
 const shell = join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
 const run = promisify(execFile)
-const control = action => run(shell, ['-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned','-File',join(dir,'nativo.ps1'),action],
+const control = action => run(shell, ['-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned','-File',join(import.meta.dirname,'nativo.ps1'),action,dir],
   { windowsHide:true, cwd:dir })
 const lock = createServer(socket => socket.destroy())
 let owns = false
@@ -49,11 +49,11 @@ try {
     if (sharing) await installTailscale(setup.signal)
     const origin = sharing ? await publicOrigin(setup.signal) : ''
     setup.signal.throwIfAborted()
-    console.log('[..] Preparando el motor y los discos de trabajo.')
+    console.log('[..] Preparando el motor y las carpetas de trabajo.')
     const { stdout } = await control('iniciar')
     try {
       const config = JSON.parse(stdout)
-      if (process.argv[2] === 'prueba') console.log('DISCOS ' + JSON.stringify(config.units))
+      if (process.argv[2] === 'prueba') console.log('CARPETAS ' + JSON.stringify(config.units))
       Object.assign(process.env, {
         TEXMATES_NATIVE_TEST:'1', TEXMATES_WINDOWS_LAB:JSON.stringify(config),
         TEXMATES_LOCAL_TEST:'1', TEXMATES_PROJECT_LINKS:'1', PORT:'4193',
@@ -83,7 +83,7 @@ try {
   console.error('[ERROR]', !owns ? 'Cerrá la otra instancia de Texmates Nativo.' :
     error instanceof SetupError ? error.message :
     process.argv[2] === 'compartir' ? 'Revisá Tailscale, la autorización de Funnel y los puertos 4193 y 8443.' :
-      'Revisá el permiso de Windows, los discos y la disponibilidad del puerto 4193.')
+      'Revisá el permiso de Windows, las carpetas y la disponibilidad del puerto 4193.')
   if (process.argv[2] === 'prueba') console.error(error)
   process.exitCode = 1
 } finally {

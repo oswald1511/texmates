@@ -20,7 +20,7 @@ DisableWelcomePage=no
 [Languages]
 Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 [Messages]
-WelcomeLabel2=Prueba experimental. Usá documentos descartables. Se descarga TeX Live, el verificador de PortableGit y un extractor temporal de 7-Zip. Se instala un servicio para dos discos de trabajo. Al abrir Texmates Nativo se instala Tailscale si hace falta y se comparte por Internet. Quien tenga la dirección puede crear proyectos y compilar en tu PC.
+WelcomeLabel2=Prueba experimental. Usá documentos descartables. Se descarga TeX Live, el verificador de PortableGit y un extractor temporal de 7-Zip. Se usan carpetas temporales para compilar. Al abrir Texmates Nativo se instala Tailscale si hace falta y se comparte por Internet. Quien tenga la dirección puede crear proyectos y compilar en tu PC.
 [Files]
 Source: "{#GetEnv('TEXMATES_STAGE')}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 [Icons]
@@ -59,7 +59,7 @@ begin
     WizardForm.StatusLabel.Caption := 'Descargando y verificando el motor. Puede tardar varios minutos…';
     FalloServicio := not Servicio('crear');
     if FalloServicio then
-      SuppressibleMsgBox('No se pudo preparar el motor o los discos. Revisá Internet y el archivo admin\fallo.txt en la carpeta de instalación. Desinstalá Texmates Nativo antes de reintentar.', mbError, MB_OK, IDOK);
+      SuppressibleMsgBox('No se pudo preparar el motor. Revisá Internet y el archivo admin\fallo.txt en la carpeta de instalación. Desinstalá Texmates Nativo antes de reintentar.', mbError, MB_OK, IDOK);
   end;
 end;
 
@@ -72,7 +72,7 @@ procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usUninstall then
     if not Servicio('retirar') then begin
-      SuppressibleMsgBox('No se pudieron retirar los discos. Cerrá el laboratorio y volvé a intentar.', mbError, MB_OK, IDOK);
+      SuppressibleMsgBox('No se pudieron retirar los ajustes. Cerrá el laboratorio y volvé a intentar.', mbError, MB_OK, IDOK);
       Abort;
     end;
 end;

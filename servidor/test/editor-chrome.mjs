@@ -68,9 +68,10 @@ ${text}
     const reader = await open(guest + view,'Leo',390)
     const b = await open(link,'Beto')
     step = 'opciones del proyecto, tema y cursor en la primera línea'
-    assert.equal(await reader.locator('.project-menu').count(),0)
-    assert.equal(await a.locator('.toolbar-left .share-links + .theme-toggle').count(),1)
-    assert.equal(await a.getByText('Figuras PDF:',{exact:false}).count(),0)
+    await a.locator('.share-links').waitFor()
+    assert.equal(await reader.locator('.project-menu').count(),0,'menú visible en lectura')
+    assert.equal(await a.locator('.toolbar-left .share-links + .theme-toggle').count(),1,'posición del tema')
+    assert.equal(await a.getByText('Figuras PDF:',{exact:false}).count(),0,'aviso de figuras')
     await a.locator('.file-title').click()
     assert.equal(await a.locator('dialog[open]').count(),0)
     await a.locator('.project-menu summary').click()

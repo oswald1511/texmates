@@ -45,19 +45,20 @@ async function output(path: string, limit: number) {
   } finally { await file.close() }
 }
 
-// Solo para el laboratorio local con dos VHDX ya montados.
+// Dos carpetas exclusivas, cada una con su propio AppContainer.
 export function createWindowsLab(config: string, origin: string,
   metrics?: (cpuTicks: number, peak: number) => void): LatexEngine {
   const { root, pwsh, units, sids, profiles, session, extras } = JSON.parse(config)
   if (process.platform !== 'win32' || !['http://127.0.0.1:4192','http://127.0.0.1:4193'].includes(origin) ||
       !process.env.TEXMATES_DATA_DIR || process.env.TEXMATES_COMPILER_KEY ||
       !Array.isArray(units) || !Array.isArray(sids) || units.length !== 2 || sids.length !== 2 ||
-      (extras !== undefined && (typeof extras !== 'string' || !/^[D-Z]:$/.test(extras) || [root,...units].includes(extras))) ||
+      (extras !== undefined && (typeof extras !== 'string' || !/^[A-Z]:\\/i.test(extras) || [root,...units].includes(extras))) ||
       (process.env.TEXMATES_NATIVE_TEST === '1' && !extras) ||
       !/^[a-f0-9]{32}$/.test(session) || !Array.isArray(profiles) || profiles.length !== 2 ||
       new Set(profiles).size !== 2 || !profiles.every(n => /^Texmates\.Lab\.[a-f0-9]{32}$/.test(n)) ||
       new Set([root, ...units]).size !== 3 || new Set(sids).size !== 2 ||
-      ![root, ...units].every(d => /^[D-Z]:$/.test(d)) || !sids.every(s => /^S-1-15-2-[0-9-]+$/.test(s)) ||
+      typeof root !== 'string' || !/^[A-Z]:\\/i.test(root) ||
+      !units.every((d,i) => d === join(extras ?? root,`slot${i}`)) || !sids.every(s => /^S-1-15-2-[0-9-]+$/.test(s)) ||
       typeof pwsh !== 'string' || (!/^[a-z]:\\.*\\pwsh\.exe$/i.test(pwsh) &&
         pwsh.toLowerCase() !== join(process.env.SystemRoot!, 'System32','WindowsPowerShell','v1.0','powershell.exe').toLowerCase())) {
     throw new Error('Configuración del laboratorio inválida')
@@ -77,7 +78,7 @@ export function createWindowsLab(config: string, origin: string,
       ...(figure && path !== parent ? ['-Figure'] : [])],
     { windowsHide: true, timeout: 75_000 })
     async function checkDisk() {
-      if ((await readFile(`${unit}\\texmates.slot`, 'ascii')) !== marker ||
+      if (!(await lstat(unit)).isDirectory() || (await readFile(`${unit}\\texmates.slot`, 'ascii')) !== marker ||
           !(await lstat(parent)).isDirectory()) throw new Error('Disco de trabajo incorrecto')
     }
     try {

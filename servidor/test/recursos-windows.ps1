@@ -28,3 +28,15 @@ try {
 $size = (Get-Item "$disk\datos\prueba.bin").Length
 if ($size -ge 2MB) { throw 'El proceso llegó al final de la prueba de escritura.' }
 Write-Host "Umbral de 1024 KiB: escritura interrumpida con $($size / 1KB) KiB de datos."
+if ([IO.DriveInfo]::new([IO.Path]::GetPathRoot($disk)).AvailableFreeSpace -lt 1GB) { throw 'Espacio insuficiente para el ensayo.' }
+Remove-Item -LiteralPath "$disk\datos\prueba.bin"
+try {
+    $Worker.CheckResources($Drive,$disk,'Folder')
+    throw 'El supervisor no detuvo la escritura.'
+} catch {
+    if ($_.Exception.GetBaseException() -isnot [Texmates.Lab.Native+DiskLimitException]) { throw }
+}
+$size = (Get-Item "$disk\ensayo.bin").Length
+if ($size -ge 160MB) { throw 'Se completo la escritura antes del corte.' }
+Write-Host "Umbral de 128 MiB: escritura interrumpida con $($size / 1MB) MiB."
+Remove-Item -LiteralPath "$disk\ensayo.bin"

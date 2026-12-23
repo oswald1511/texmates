@@ -1,15 +1,17 @@
 # El host fija perfil y volumen. Ningún argumento viene del texto LaTeX.
 param(
-    [Parameter(Mandatory)][ValidatePattern('^[D-Z]:$')][string]$Root,
-    [Parameter(Mandatory)][ValidatePattern('^[D-Z]:\\job(\\tm-[a-zA-Z0-9_-]{6})?$')][string]$Folder,
+    [Parameter(Mandatory)][string]$Root,
+    [Parameter(Mandatory)][string]$Folder,
     [Parameter(Mandatory)][ValidatePattern('^S-1-15-2-[0-9-]+$')][string]$Sid,
     [Parameter(Mandatory)][ValidatePattern('^Texmates\.Lab\.[a-f0-9]{32}$')][string]$ProfileName,
     [Parameter(Mandatory)][ValidatePattern('^[a-f0-9]{32}-[01]$')][string]$Marker,
     [switch]$Figure,
-    [ValidatePattern('^[D-Z]:$')][string]$Extras
+    [string]$Extras
 )
 $ErrorActionPreference = 'Stop'
-$unit = $Folder.Substring(0,2)
+$base = if ($Extras) { $Extras } else { $Root }
+$unit = "$base\slot$($Marker[-1])"
+if ($Folder -notmatch ('^'+[regex]::Escape($unit)+'\\job(\\tm-[a-zA-Z0-9_-]{6})?\z')) { throw 'Ruta incorrecta.' }
 $recovery = $Folder -eq "$unit\job"
 if ([IO.File]::ReadAllText("$unit\texmates.slot") -cne $Marker) { throw 'Disco incorrecto.' }
 if (!('Texmates.Lab.Native' -as [type])) { Add-Type -LiteralPath "$Root\worker.dll" }

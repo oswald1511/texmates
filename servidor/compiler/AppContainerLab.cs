@@ -116,9 +116,9 @@ public class Native : IDisposable {
     Run(root,wd,15000,null,true,bibliography);
   }
   string packageEnvironment = "";
-  public void SetExtras(string drive){
-    if(drive.Length!=2 || drive[0]<'D' || drive[0]>'Z' || drive[1]!=':')throw new ArgumentException();
-    packageEnvironment="TEXMFHOME="+drive+"/tex/texmf-local\0";
+  public void SetExtras(string directory){
+    if(!Path.IsPathRooted(directory) || Path.GetFullPath(directory)!=directory)throw new ArgumentException();
+    packageEnvironment="TEXMFHOME="+directory.Replace('\\','/')+"/tex/texmf-local\0";
   }
   public void ConvertFigure(string root,string wd){
     Run(root,wd,15000,figure:true);
@@ -132,7 +132,7 @@ public class Native : IDisposable {
     if(timeout==0 || timeout>15000)throw new ArgumentOutOfRangeException("timeout");
     return Task.Run(()=>{var watch=Stopwatch.StartNew();for(int i=0;i<passes;i++)Run(root,wd,timeout);return watch.Elapsed.TotalMilliseconds;});
   }
-  public enum Probe { Network, Write, Memory, LimitedMemory, Disk, Volume }
+  public enum Probe { Network, Write, Memory, LimitedMemory, Disk, Folder }
   public void CheckResources(string root,string wd,Probe probe){
     if(!Enum.IsDefined(typeof(Probe),probe))throw new ArgumentException();
     Run(root,wd,15000,probe);
@@ -177,14 +177,26 @@ public class Native : IDisposable {
     var clock=Stopwatch.StartNew();
     while(true){
       long left=timeout-clock.ElapsedMilliseconds;
-      uint status=WaitForSingleObject(process,(uint)Math.Max(0,Math.Min(left,50)));
+      uint status=WaitForSingleObject(process,(uint)Math.Max(0,Math.Min(left,10)));
       if(status==0){CheckSpace(wd,budget);return;}
       Check(status==258);
       if(clock.ElapsedMilliseconds>=timeout)throw new TimeoutException("Se alcanzó el límite de tiempo");
       CheckSpace(wd,budget);
     }
   }
+  [DllImport("kernel32",CharSet=CharSet.Unicode,SetLastError=true)]
+  static extern bool DefineDosDevice(uint flags,string name,string target);
   void Run(string root,string wd,uint timeout,Probe? probe=null,bool editor=false,bool bibliography=false,bool figure=false){
+    if(new DriveInfo(Path.GetPathRoot(wd)).AvailableFreeSpace<1024L*1024*1024)
+      throw new IOException("Se requiere 1 GiB libre para compilar");
+    // Kpathsea enumera cada antecesor del ejecutable. El alias DOS sin letra
+    // evita conceder permisos fuera del motor; no monta ningún volumen.
+    string alias="TM"+Guid.NewGuid().ToString("N");
+    Check(DefineDosDevice(8,alias,root));
+    try{ RunFolder(root,wd,timeout,probe,editor,bibliography,figure,alias); }
+    finally{ Check(DefineDosDevice(14,alias,root)); }
+  }
+  void RunFolder(string root,string wd,uint timeout,Probe? probe,bool editor,bool bibliography,bool figure,string alias){
     string exe=root+@"\tex\bin\windows\"+(figure?"pdftoppm.exe":probe.HasValue?"ResourceProbe.exe":bibliography?"bibtex.exe":"pdflatex.exe");
     string args=figure?"-f 1 -l 1 -singlefile -cropbox -scale-to 3508 -png figure.pdf figure":
       probe.HasValue?probe.Value.ToString():bibliography?"main":
@@ -201,7 +213,8 @@ public class Native : IDisposable {
     var env=Marshal.StringToHGlobalUni(
       String.Format("APPDATA={0}\0HOME={0}\0LOCALAPPDATA={0}\0openin_any=p\0openout_any=p\0"+
       "PATH={1};{2}\\System32\0SystemRoot={2}\0"+
-      "TEMP={0}\0{3}TMP={0}\0USERPROFILE={0}\0WINDIR={2}\0",wd,Path.GetDirectoryName(exe),windows,packageEnvironment));
+      "TEMP={0}\0TEXMFCNF={4};{4}/texmf-dist/web2c\0{3}TEXMFROOT={4}\0TMP={0}\0USERPROFILE={0}\0WINDIR={2}\0",
+      wd,Path.GetDirectoryName(exe),windows,packageEnvironment,root.Replace('\\','/')+"/tex"));
     IntPtr size=IntPtr.Zero,token=IntPtr.Zero;
     var handles=GCHandle.Alloc(new[]{s.input,s.output},GCHandleType.Pinned);
     bool initialized=false;
@@ -214,7 +227,9 @@ public class Native : IDisposable {
       initialized=true;
       Check(AddHandles(s.list,0,(IntPtr)0x20002,handles.AddrOfPinnedObject(),(IntPtr)16,IntPtr.Zero,IntPtr.Zero));
       Check(UpdateProcThreadAttribute(s.list,0,(IntPtr)0x20009,ref caps,(IntPtr)Marshal.SizeOf<Caps>(),IntPtr.Zero,IntPtr.Zero));
-      Check(CreateProcessW(exe,new StringBuilder("\""+exe+"\" "+args),IntPtr.Zero,IntPtr.Zero,true,0x08080404,env,wd,ref s,out pi));
+      // BibTeX interpreta '?' como comodín y solo necesita el alias en argv[0].
+      string argv0=probe.HasValue || figure ? exe : (bibliography ? @"\\.\" : @"\\?\")+alias+exe.Substring(root.Length);
+      Check(CreateProcessW(bibliography?exe:argv0,new StringBuilder("\""+argv0+"\" "+args),IntPtr.Zero,IntPtr.Zero,true,0x08080404,env,wd,ref s,out pi));
       Check(AssignProcessToJobObject(job,pi.process));
       Check(OpenProcessToken(pi.process,8,out token));
       int flag,len;

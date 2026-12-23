@@ -87,9 +87,7 @@ En PowerShell 7 x64, con una instalación portátil de confianza preparada con
 .\servidor\compiler\probar-windows.ps1 -TexLive D:\texlive -Repeticiones 10
 ```
 
-La prueba copia TeX Live al directorio temporal, asigna una letra libre con
-`subst` para evitar abrir permisos sobre los perfiles de Windows y crea un
-AppContainer sin capacidades. Al salir retira la unidad, el perfil y la copia.
+La prueba copia TeX Live a una carpeta temporal y crea un AppContainer sin capacidades. Al salir retira el perfil y la copia.
 Usa un perfil para los ejemplos básicos. No usar con proyectos reales.
 El límite es de 512 MiB, un proceso y 15 segundos por pasada.
 
@@ -105,7 +103,7 @@ de 3508 píxeles. Solo persiste el PNG, sin capas, enlaces ni texto vectorial.
 Los límites de 5 MB se aplican tanto a la entrada como a la salida. La ruta
 `main.pdf` queda reservada. LaTeX reconoce el formato por el contenido:
 `\includegraphics[width=6cm]{ensayo.pdf}` sigue funcionando. La conversión
-comparte los dos turnos de disco, los límites de memoria y tiempo y la
+comparte los dos turnos de compilación, los límites de memoria y tiempo y la
 limpieza del motor. Los servidores sin conversor siguen admitiendo PNG y JPEG.
 
 ### Paquetes adicionales en Windows
@@ -185,7 +183,7 @@ mismo lanzador y perfil que el primer informe. La prueba exige:
 
 En las compilaciones, el supervisor cuenta los tamaños lógicos de los
 archivos del directorio de trabajo, incluidos los de entrada. Revisa el
-árbol antes de iniciar, en intervalos de unos 50 ms y al terminar cada
+árbol antes de iniciar, en intervalos de unos 10 ms y al terminar cada
 pasada. Rechaza puntos de reanálisis y más de 4096 entradas. El umbral
 de 128 MiB **puede superarse entre controles**. No garantiza una cuota
 física ni cubre otros directorios del perfil. Una escritura rápida puede
@@ -194,149 +192,20 @@ terminar antes del siguiente control.
 El ensayo usa datos sintéticos y no habilita el motor para documentos
 de terceros. Los perfiles y la copia del motor se recrean en cada ensayo.
 
-### Discos de trabajo con capacidad fija y crecimiento dinámico
+### Editor y recuperación con carpetas normales
 
-Desde PowerShell 7 **sin elevar**, con DiskPart, Windows PowerShell,
-el módulo Storage de Windows y al menos dos letras de unidad libres:
-
-```powershell
-.\servidor\compiler\probar-windows.ps1 -TexLive D:\texlive -ProbarDiscos -Repeticiones 1
-```
-
-El ensayo pide autorización de administrador dos veces. `discos-admin.ps1`
-crea y monta dos VHDX dinámicos de 128 MiB en un directorio nuevo de
-`Program Files` (ruta ASCII). DiskPart crea y conecta las imágenes; Storage
-las identifica y desmonta. Antes de inicializar cada disco comprueba la ruta, el
-número, el tipo virtual, el tamaño y el estado RAW. Al finalizar vuelve a
-pedir autorización para desmontarlos, medir y borrar los archivos del ensayo.
-Si se cancela la segunda autorización, los discos pueden quedar montados.
-No se inicia una máquina virtual. El compilador y la prueba de escritura se
-ejecutan sin elevación, cada uno bajo el perfil asignado al trabajo.
-
-Se exige `ERROR_DISK_FULL` en ambos volúmenes, rechazo de escritura en
-la raíz y en el trabajo vecino, y compilación en paralelo de dos informes
-de 11 páginas tras liberar espacio. El último llenado permite medir el
-tamaño de cada VHDX una vez desmontado. Los 128 MiB son capacidad virtual:
-NTFS ocupa parte del volumen y el archivo de respaldo tiene metadatos propios.
-
-La capacidad limita las escrituras en esos volúmenes. No cubre otras
-ubicaciones escribibles del perfil. El lote habitual de diez proyectos
-sigue usando carpetas temporales y el supervisor. Este ensayo no sustituye
-al compilador de producción ni instala un servicio con privilegios.
-
-El ensayo se verificó en Windows 11 Pro con Hyper-V instalado, sin cargar
-su módulo de PowerShell. Falta repetirlo en Windows Home. Los archivos VHDX
-llenos llegaron a 132 MiB cada uno, incluidos los metadatos.
-
-### Servicio temporal de inicio manual
+Con el servidor compilado, preparar el cliente de prueba y ejecutar desde la raíz:
 
 ```powershell
-.\servidor\compiler\probar-windows.ps1 -TexLive D:\texlive -ProbarServicio -ProbarRecursos -Repeticiones 1
-```
-
-Esta variante de `-ProbarDiscos` instala un servicio temporal `TexmatesLab-<id>`
-como LocalSystem. Ejecutar únicamente desde una copia de confianza: la primera
-elevación compila `DiskService.cs` y registra el ejecutable en Program Files.
-La segunda detiene y elimina el servicio y los discos. Si se cancela esta
-última autorización, puede quedar instalado el servicio del ensayo.
-
-El [montaje de VHDX](https://learn.microsoft.com/windows/win32/api/virtdisk/nf-virtdisk-attachvirtualdisk)
-requiere privilegios de administración de volúmenes. El servicio abre solo
-`slot0.vhdx` y `slot1.vhdx` junto a su ejecutable y rechaza argumentos al
-iniciar. El usuario del ensayo recibe permisos de consulta de estado,
-inicio y detención. El servicio no ejecuta LaTeX. Al detenerlo cierra los
-dos identificadores de montaje sin solicitar persistencia.
-
-Se prueban dos ciclos desde una sesión sin elevar. El primero comprueba
-el cierre en reposo. El segundo llena los discos, comprueba la recuperación
-de espacio, compila dos informes y vuelve a detener el servicio. Sin
-`-ProbarPaquetes` se genera la figura con un documento mínimo para separar
-esta prueba de la carga del ejemplo universitario.
-
-Es un prototipo: presupone letras de unidad estables durante el ensayo.
-Queda pendiente validar cambios de letras, reinicios de Windows, cierre
-del lanzador completo y Windows Home antes de integrarlo al instalador.
-
-### Editor local con el compilador de Windows
-
-Usar exclusivamente documentos sintéticos de confianza. **Todos los proyectos
-de esta instancia se eliminan al cerrar el laboratorio.** Requiere los mismos
-componentes que `-ProbarServicio`, una copia portátil con el perfil universitario
-y el puerto 4192 libre. Desde la raíz, preparar los builds en PowerShell 7:
-
-```powershell
-npm.cmd run build --prefix servidor
 npm.cmd run build --prefix cliente -- --mode prueba-enlaces --outDir dist-prueba-enlaces-4192
-.\servidor\compiler\probar-windows.ps1 -TexLive D:\texlive -EditorLocal Manual
+.\servidor\compiler\probar-windows.ps1 -TexLive D:\ruta\al\motor-portatil -EditorLocal Chrome
+.\servidor\compiler\probar-windows.ps1 -TexLive D:\ruta\al\motor-portatil -EditorLocal Estabilidad
 ```
 
-Esperar el mensaje `Laboratorio AppContainer: http://127.0.0.1:4192`.
-Abrir esa dirección y usar **Compilar PDF**. Al terminar, esperar a que
-finalicen las compilaciones y pulsar Enter en la terminal. Aceptar el aviso
-de desinstalación del servicio. No conectar este puerto a un túnel.
-
-Para la prueba automática usar `-EditorLocal Chrome` en lugar de `Manual`.
-`-EditorLocal ChromeTemporal` ejecuta solo el ensayo automático sintético
-en carpetas temporales, sin servicio ni límite físico de VHDX. No habilita
-un modo manual ni sustituye las pruebas de disco. Se verifica el rechazo de
-subidas sin permisos y PDF inválidos, la vista previa PNG y la compilación
-de una figura tras reiniciar el proceso Node.
-Requiere Google Chrome y `@playwright/test` disponible desde el repositorio.
-Comprueba colaboración, reconexión, lectura, compilación paralela, BibTeX,
-PNG, salto al error, reinicio del servidor local y diez sesiones simultáneas.
-El reinicio conserva los datos únicamente durante esa ejecución.
-
-El lanzador prepara una DLL temporal y dos perfiles para los dos discos.
-El motor acepta únicamente el origen local del laboratorio, con directorio
-de datos separado y sin clave SSH. La cola normal entrega una copia de cada
-versión. Cada trabajo usa una carpeta nueva, y al terminar se borra antes de
-devolver el disco a la cola. LaTeX y BibTeX se ejecutan en AppContainer.
-Cada disco tiene su propio SID y una marca de sesión protegida en la raíz.
-El host valida esa marca antes de preparar un trabajo y antes de eliminarlo.
-El lanzador comprueba la correspondencia entre nombre de perfil y SID,
-elimina y recrea el perfil de AppContainer antes y después de cada trabajo.
-El motor recibe permisos de modificación solo dentro de las subcarpetas.
-Un bloqueo exclusivo por disco impide que la recuperación borre un trabajo
-que aún está ejecutando el lanzador. Si quedó una carpeta de una ejecución
-interrumpida, se recupera el espacio antes de copiar otro proyecto. Ante una
-marca incorrecta, un enlace en la raíz de trabajo o un nombre inesperado,
-se rechaza el trabajo.
-
-### Estabilidad y recuperación en Windows
-
-```powershell
-.\servidor\compiler\probar-windows.ps1 -TexLive D:\texlive -EditorLocal Estabilidad
-```
-
-Este ensayo requiere el build del servidor y los mismos permisos temporales
-que `-EditorLocal Chrome`. Usa documentos sintéticos sin red ni caché de PDF.
-Interrumpe únicamente el proceso Node hijo del ensayo durante la compilación,
-espera que el lanzador libere el disco y llena el volumen abandonado hasta
-recibir `ENOSPC`. Comprueba que no sobrevivan marcas en ambos perfiles y
-ejecuta 60 pares de trabajos. Cada PDF debe generarse con su propia marca
-en el log y las dos carpetas de trabajo deben quedar vacías tras cada par.
-
-Los tiempos de CPU y el pico de memoria corresponden a los procesos de TeX
-y sus Job Objects. El RSS de Node se muestrea al terminar cada par. El cambio
-de espacio en los volúmenes incluye metadatos NTFS. La prueba no equivale a
-un corte eléctrico, a un ensayo de varias horas ni a una auditoría completa
-de los permisos del sistema. La cuota del VHDX no cubre el perfil de Windows
-mientras el proceso está activo.
-
-### Diagnóstico después de reiniciar Windows
-
-Ejecutar `.\servidor\compiler\diagnostico-windows.ps1` en PowerShell 7
-para identificar la edición, la fecha de arranque, los componentes locales y
-los servicios de ensayo del usuario. No modifica discos. Un resultado positivo
-en Pro no acredita Home. En cada equipo hay que repetir `-ProbarServicio`.
-Si se canceló la desinstalación, cerrar primero el lanzador y usar
-`.\servidor\compiler\diagnostico-windows.ps1 -Retirar <id>` con el identificador
-mostrado. Requiere aprobación de Windows. Solo retira un servicio manual detenido,
-con la ruta y los descriptores esperados y ambos discos desmontados.
-Tras reiniciar Windows, si una única copia temporal del motor tiene los
-dos SID del servicio y los once perfiles del ensayo, también se retiran
-esos perfiles y la copia sin elevar permisos. El directorio de datos del
-editor se conserva por separado. Este procedimiento es manual.
+Chrome usa proyectos sintéticos en el puerto 4192. Estabilidad interrumpe un
+trabajo, deja un archivo de 129 MiB y verifica la limpieza y 120 compilaciones.
+`-ProbarRecursos` incluye una escritura acotada a 160 MiB para medir el exceso
+sobre el umbral de 128 MiB. Se exige al menos 1 GiB libre al iniciar cada pasada.
 
 ### Paquetes bajo demanda en el editor de Windows
 
@@ -406,11 +275,10 @@ hay que revisar las licencias, las obligaciones sobre código fuente, las
 versiones de las dependencias y la firma de los binarios.
 
 El instalador x64 requiere autorización administrativa para instalar en
-`Program Files\TexmatesNativeTest`, registrar el servicio manual precompilado
-`TexmatesNative-…` y crear dos VHDX de 128 MiB. Requiere una sesión de escritorio
+`Program Files\TexmatesNativeTest`. Requiere una sesión de escritorio
 con Explorer y una única identidad interactiva identificable. El instalador
 registra el resultado del auxiliar; el código 42 significa que falló la
-preparación del servicio. Desinstalar antes de repetir la instalación.
+preparación del motor. Desinstalar antes de repetir la instalación.
 
 El panel abre la dirección HTTPS de Funnel en 8443 sin elevación. El editor
 usa un puerto efímero de loopback. El panel solicita la lista y el borrado por
@@ -418,15 +286,13 @@ las tuberías privadas del proceso, sin rutas web ni enlaces de acceso. El nombr
 se comprueba en el servidor. La cuota de documentos permite purgar proyectos
 y retoma las escrituras cuando el uso queda por debajo del límite. Un error de
 disco conserva el bloqueo. Se usa Windows PowerShell de 64 bits con la directiva
-RemoteSigned limitada al proceso. La cuenta interactiva
-puede consultar, iniciar y detener el servicio. El motor se ejecuta directamente
-desde Program Files. Dos letras temporales apuntan al motor de solo lectura
-y a `%LOCALAPPDATA%\TexmatesNativeTest\extras-<id>` para los bloqueos y
-los paquetes expandidos de la sesión. Los dos discos usan otras dos letras.
-Al detener se desmontan los discos y se retiran los perfiles y los extras.
-Tras una interrupción, el siguiente inicio espera la liberación de los bloqueos
-de compilación, detiene el servicio anterior y vuelve a montar los discos.
-Antes de aceptar conexiones se limpian los trabajos abandonados de ambos discos.
+RemoteSigned limitada al proceso. El motor de solo lectura se ejecuta desde Program Files.
+Cada pasada crea y retira un alias DOS sin letra para que Kpathsea localice
+el motor sin enumerar carpetas personales. No se crean discos virtuales.
+Los paquetes expandidos y dos carpetas independientes de trabajo se guardan en
+`%LOCALAPPDATA%\TexmatesNativeTest\extras-<id>`. Cada carpeta de trabajo tiene
+su propio perfil y permisos. Al salir o iniciar después de una interrupción
+se espera a los lanzadores y se retiran perfiles y temporales.
 Para desinstalar, salir del panel y autorizar el retiro. Los proyectos y
 la caché se conservan en `%LOCALAPPDATA%\TexmatesNativeTest`.
 

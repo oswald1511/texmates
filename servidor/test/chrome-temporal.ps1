@@ -16,21 +16,15 @@ try {
         if ($LASTEXITCODE) { throw 'No se pudo preparar el directorio temporal.' }
         & $acl $job.FullName /setintegritylevel '(OI)(CI)L' | Out-Null
         if ($LASTEXITCODE) { throw 'No se pudo establecer integridad baja.' }
-        foreach ($letter in 90..68) {
-            $unit = "$([char]$letter):"
-            if (Test-Path "$unit\") { continue }
-            & $subst $unit $dir.FullName | Out-Null
-            if (!$LASTEXITCODE) { $units += $unit; break }
-        }
-        if ($units.Count -ne $i+1) { throw 'Sin letra temporal.' }
+        $units += $dir.FullName
     }
     $env:TEXMATES_WINDOWS_LAB = @{
         root = $Drive; units = $units; sids = $Profiles.Sid; session = $session
         profiles = $Profiles.ProfileName; pwsh = "$PSHOME\pwsh.exe"
     } | ConvertTo-Json -Compress
-    & node "$PSScriptRoot\editor-windows.mjs" Chrome
+    if ($EditorLocal -eq 'Estabilidad') { & node "$PSScriptRoot\estabilidad-windows.mjs" }
+    else { & node "$PSScriptRoot\editor-windows.mjs" $(if ($EditorLocal -eq 'Manual') {'Manual'} else {'Chrome'}) }
     if ($LASTEXITCODE) { throw 'Falló la prueba temporal en Chrome.' }
 } finally {
     $env:TEXMATES_WINDOWS_LAB = $old
-    foreach ($unit in $units) { & $subst $unit /d }
 }

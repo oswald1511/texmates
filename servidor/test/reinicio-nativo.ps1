@@ -8,13 +8,11 @@ $cfg = Get-Content -LiteralPath "$app\admin\laboratorio.json" -Raw | ConvertFrom
 if ($cfg.session -cnotmatch '^[a-f0-9]{32}$' -or $cfg.owner -ne [Security.Principal.WindowsIdentity]::GetCurrent().User.Value) {
     throw 'El laboratorio no corresponde a esta cuenta.'
 }
-$service = "TexmatesNative-$($cfg.session)"
 $boot = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToUniversalTime().Ticks.ToString()
 $files = @("$app\admin\laboratorio.json","$app\motor\tex\bin\windows\pdflatex.exe",
     "$app\motor\worker.dll","$base\ensayo-interno\prueba-enlaces-4193-proyectos.json","$base\texlive-cache\current")
 function Confirm-Idle {
-    if ((Get-Service $service).Status -ne 'Stopped' -or
-        (Get-NetTCPConnection -LocalPort 4193 -State Listen -ErrorAction SilentlyContinue)) {
+    if ((Get-NetTCPConnection -LocalPort 4193 -State Listen -ErrorAction SilentlyContinue)) {
         throw 'Cerrá el laboratorio de 4193 antes de ejecutar el control.'
     }
     if (Test-Path -LiteralPath "$base\extras-$($cfg.session)") { throw 'Quedaron paquetes expandidos.' }

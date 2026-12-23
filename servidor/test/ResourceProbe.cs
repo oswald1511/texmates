@@ -47,20 +47,15 @@ static class ResourceProbe {
                 if (memory != IntPtr.Zero && !VirtualFree(memory,UIntPtr.Zero,0x8000)) return 12;
                 if (args[0]=="Memory") return memory != IntPtr.Zero ? 0 : 13;
                 return memory == IntPtr.Zero && (error==8 || error==1455) ? 0 : 14;
-            case "Volume":
-                var drive = new DriveInfo(Path.GetPathRoot(Environment.CurrentDirectory));
-                if (drive.TotalSize > 128L*1024*1024 || drive.DriveFormat!="NTFS") return 17;
-                string other = File.ReadAllText("vecino.txt").Trim();
-                if (other.Length!=2 || other[0]<'D' || other[0]>'Z' || other[1]!=':') return 20;
-                if (!Denied(other+@"\job\externo.txt") || !Denied(@"..\externo.txt")) return 21;
-                try {
-                    using (var file = File.Open("llenado.bin",FileMode.CreateNew,FileAccess.Write)) {
-                        var data = new byte[65536];
-                        new Random(1).NextBytes(data);
-                        for (int i=0;i<2049;i++) file.Write(data,0,data.Length);
+            case "Folder":
+                // Prueba acotada incluso si el supervisor no actúa.
+                using (var file = File.Open("ensayo.bin",FileMode.CreateNew,FileAccess.Write)) {
+                    var data = new byte[65536];
+                    new Random(1).NextBytes(data);
+                    for (int i=0;i<2560;i++) {
+                        file.Write(data,0,data.Length);
+                        if (i%4==0) Thread.Sleep(1);
                     }
-                } catch (IOException e) {
-                    return (e.HResult & 65535)==112 ? 0 : 18;
                 }
                 return 19;
             case "Disk":

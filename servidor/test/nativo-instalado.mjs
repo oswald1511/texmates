@@ -35,16 +35,16 @@ async function start() {
     child.once('error',reject)
     child.once('exit',() => reject(Error('No se pudo iniciar el laboratorio instalado.')))
   })
-  const units = JSON.parse(output.match(/^DISCOS (.+)$/m)[1])
+  const units = JSON.parse(output.match(/^CARPETAS (.+)$/m)[1])
   assert.equal(units.length,2)
   jobs = units.map(unit => `${unit}\\job`)
   for (const [i,unit] of units.entries()) {
-    assert.match(unit,/^[D-Z]:$/)
+    assert.equal(unit,join(process.env.LOCALAPPDATA,'TexmatesNativeTest',`extras-${config.session}`,`slot${i}`))
     assert.equal(await readFile(`${unit}\\texmates.slot`,'ascii'),`${config.session}-${i}`)
     assert.deepEqual(await readdir(jobs[i]),[])
   }
   assert.equal((await fetch(`${base}/health`)).status,200)
-  console.log('Servidor listo, discos vacíos:',Date.now()-before,'ms')
+  console.log('Servidor listo, carpetas vacías:',Date.now()-before,'ms')
 }
 try {
   await start()
