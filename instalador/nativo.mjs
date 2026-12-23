@@ -4,6 +4,7 @@ import { createServer } from 'node:net'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { publicOrigin, share } from './funnel-nativo.mjs'
+import { installTailscale, SetupError } from './instalar-tailscale.mjs'
 
 const development = process.argv[3] === '--repositorio'
 const dir = development ? join(process.env.ProgramFiles,'TexmatesNativeTest') : import.meta.dirname
@@ -19,12 +20,16 @@ try {
   owns = true
   {
     const sharing = process.argv[2] === 'compartir'
-    const origin = sharing ? await publicOrigin() : ''
+    const setup = new AbortController()
     const closed = new Promise(resolve => {
       process.stdin.once('end',resolve)
       process.once('SIGINT',resolve)
       process.stdin.resume()
     })
+    closed.then(() => setup.abort())
+    if (sharing) await installTailscale(setup.signal)
+    const origin = sharing ? await publicOrigin(setup.signal) : ''
+    setup.signal.throwIfAborted()
     console.log('[..] Preparando el motor y los discos de trabajo.')
     const { stdout } = await control('iniciar')
     try {
@@ -57,6 +62,7 @@ try {
   }
 } catch (error) {
   console.error('[ERROR]', !owns ? 'Cerrá la otra instancia de Texmates Nativo.' :
+    error instanceof SetupError ? error.message :
     process.argv[2] === 'compartir' ? 'Revisá Tailscale, la autorización de Funnel y los puertos 4193 y 8443.' :
       'Revisá el permiso de Windows, los discos y la disponibilidad del puerto 4193.')
   if (process.argv[2] === 'prueba') console.error(error)

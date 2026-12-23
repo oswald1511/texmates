@@ -37,6 +37,7 @@ Name: "desktopicon"; Description: "Crear un acceso directo en el escritorio"
 [Files]
 Source: "{#GetEnv('TEXMATES_STAGE')}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 Source: "texmates.mjs"; DestDir: "{app}"; Flags: ignoreversion
+Source: "instalar-tailscale.mjs"; DestDir: "{app}"; Flags: ignoreversion
 Source: "Instalar.bat"; DestDir: "{app}"; Flags: ignoreversion
 Source: "Iniciar Texmates.bat"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion

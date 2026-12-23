@@ -116,7 +116,21 @@ sealed class PanelTexmates : Form {
         if(stopping || finished) return;
         if(line.StartsWith("[ERROR] ")) error = line.Substring(8);
 #if LOCAL
-        if(Regex.IsMatch(line,@"^COMPARTIENDO https://[a-z0-9-]+\.[a-z0-9-]+\.ts\.net:8443$")) {
+        var auth = Regex.Match(line,@"^AUTORIZAR (SESION|FUNNEL) (https://(?:login|controlplane)\.tailscale\.com/[a-zA-Z0-9./?=_&%-]+)$");
+        if(address == null && auth.Success) {
+            bool login = auth.Groups[1].Value == "SESION";
+            authorization = auth.Groups[2].Value;
+            open.Text = login ? "Iniciar sesión" : "Autorizar Funnel";
+            open.Enabled = true;
+            Status("Falta autorización",login ? "Iniciá sesión en Tailscale desde el navegador." :
+                "Autorizá la publicación en Internet en Tailscale. Tenés hasta cinco minutos.");
+        } else if(line == "CONECTADO" && address == null) {
+            authorization = null;
+            open.Enabled = false;
+            Status("Tailscale conectado","Preparando el editor.");
+        } else if(Regex.IsMatch(line,@"^COMPARTIENDO https://[a-z0-9-]+\.[a-z0-9-]+\.ts\.net:8443$")) {
+            authorization = null;
+            open.Text = "Abrir editor";
             address = "http://127.0.0.1:4193";
             Status("Compartiendo",line.Substring(13) + "\nSolo vos podés crear proyectos. Compartí cada enlace desde el editor.");
             open.Enabled = editor.Enabled = true;

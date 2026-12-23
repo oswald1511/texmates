@@ -31,3 +31,4 @@ $admin = New-Item -ItemType Directory "$Stage\admin"
 if ($LASTEXITCODE) { throw 'No se pudo compilar el servicio.' }
 Copy-Item "$PSScriptRoot\..\servidor\test\discos-admin.ps1","$PSScriptRoot\servicio.ps1" $admin.FullName
 Copy-Item "$PSScriptRoot\nativo.ps1","$PSScriptRoot\nativo.mjs","$PSScriptRoot\funnel-nativo.mjs" $Stage
+Copy-Item "$PSScriptRoot\instalar-tailscale.mjs" $Stage
