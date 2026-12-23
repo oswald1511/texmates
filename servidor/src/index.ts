@@ -84,12 +84,17 @@ const testAccess = isTest && !useProjectLinks
   : null
 const compilerKey = process.env.TEXMATES_COMPILER_KEY
 const windowsLab = process.env.TEXMATES_WINDOWS_LAB
+const nativeShare = !!windowsLab && !!publicOrigin
+if (nativeShare && (!useProjectLinks || PORT !== 4193 || process.env.TEXMATES_NATIVE_TEST !== '1' ||
+    process.env.TEXMATES_NATIVE_SHARE !== '1' || !/^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.ts\.net:8443$/.test(testOrigin))) {
+  throw new Error('Origen de laboratorio no autorizado.')
+}
 const engine = windowsLab && useProjectLinks
-  ? (await import('./windowsLab.js')).createWindowsLab(windowsLab, testOrigin)
+  ? (await import('./windowsLab.js')).createWindowsLab(windowsLab, `http://${testHost}:${PORT}`)
   : compilerKey ? createSshEngine(compilerKey) : undefined
 const projectLinks = useProjectLinks
   ? await createProjectLinks(repo, testOrigin, join(dataDir, '..', `${testName}-proyectos.json`), storageStatus,
-    id => storageAdapter.removeRange([id]), engine)
+    id => storageAdapter.removeRange([id]), engine, nativeShare)
   : null
 const hasAssets = projectLinks?.hasAssets ?? testAccess?.hasSession
 const testFrontend = hasAssets
@@ -98,6 +103,11 @@ const testFrontend = hasAssets
 
 // Servidor HTTP para el estado y la conexión WebSocket colaborativa.
 async function handleHttp(req: IncomingMessage, res: ServerResponse) {
+  if (nativeShare && req.url?.split('?')[0] === '/') {
+    res.writeHead(403, {'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'})
+    res.end('Pedile al anfitrión el enlace de edición o lectura del proyecto.')
+    return
+  }
   if (await projectLinks?.handleRequest(req, res)) return
   if (testAccess && req.url === '/acceso-prueba') {
     testAccess.handleRequest(req, res)
@@ -184,7 +194,19 @@ wsServer.on('error', (err) => {
   console.error('WebSocket error:', err)
 })
 
-httpServer.listen(PORT, isTest ? testHost : undefined, () => {
+// Funnel solo recibe el puerto efímero. La creación queda en otro socket.
+const hostServer = nativeShare ? createServer((req,res) => {
+  res.setHeader('X-Frame-Options','DENY')
+  if (req.headers.host !== '127.0.0.1:4193') { res.writeHead(403).end(); return }
+  if (req.url === '/proyectos') {
+    void projectLinks!.createLocal(req,res).catch(() => res.destroy())
+    return
+  }
+  void testFrontend!(req,res).then(ok => {
+    if (!ok) res.writeHead(404).end()
+  }).catch(() => res.destroy())
+}) : null
+httpServer.listen(nativeShare ? 0 : PORT, isTest ? testHost : undefined, () => {
   if (testAccess) {
     const expiration = testAccess.start(() => closeTestConnections(1008, 'Invitación vencida'))
     httpServer.once('close', () => clearTimeout(expiration))
@@ -196,4 +218,4 @@ httpServer.listen(PORT, isTest ? testHost : undefined, () => {
 })
 
 // Exportar para testing
-export { repo, wss, httpServer }
+export { repo, wss, httpServer, hostServer }

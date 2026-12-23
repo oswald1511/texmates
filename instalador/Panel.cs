@@ -25,7 +25,7 @@ sealed class PanelTexmates : Form {
     PanelTexmates() {
         Text = "Texmates";
 #if LOCAL
-        Text = "Texmates Nativo · Laboratorio local";
+        Text = "Texmates Nativo · Experimental";
 #endif
         Font = new Font("Segoe UI", 10);
         BackColor = Color.White;
@@ -86,7 +86,8 @@ sealed class PanelTexmates : Form {
     void StartServer() {
 #if LOCAL
         Status("Iniciando laboratorio","Preparando el compilador de Windows…");
-        string script = "nativo.mjs";
+        string script = Environment.GetCommandLineArgs().Length == 2 && Environment.GetCommandLineArgs()[1] == "local"
+            ? "nativo.mjs" : "nativo.mjs compartir";
 #else
         Status("Iniciando servidor","Preparando la conexión con Tailscale…");
         string script = "texmates.mjs panel";
@@ -115,7 +116,12 @@ sealed class PanelTexmates : Form {
         if(stopping || finished) return;
         if(line.StartsWith("[ERROR] ")) error = line.Substring(8);
 #if LOCAL
-        if(line == "LOCAL http://127.0.0.1:4193") {
+        if(Regex.IsMatch(line,@"^COMPARTIENDO https://[a-z0-9-]+\.[a-z0-9-]+\.ts\.net:8443$")) {
+            address = "http://127.0.0.1:4193";
+            Status("Compartiendo",line.Substring(13) + "\nSolo vos podés crear proyectos. Compartí cada enlace desde el editor.");
+            open.Enabled = editor.Enabled = true;
+            Browse(address);
+        } else if(line == "LOCAL http://127.0.0.1:4193") {
             address = line.Substring(6);
             Status("Solo en esta PC",address + "\nUsá únicamente documentos de prueba.");
             open.Enabled = editor.Enabled = true;

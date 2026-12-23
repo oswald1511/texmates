@@ -19,11 +19,12 @@ DisableWelcomePage=no
 [Languages]
 Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 [Messages]
-WelcomeLabel2=Prueba local de pdfLaTeX en Windows. Usá documentos descartables. Se instala un servicio manual para dos discos de trabajo. El editor se ejecuta sin elevación y no se publica en Internet.
+WelcomeLabel2=Prueba de pdfLaTeX en Windows. Usá documentos descartables. Se instala un servicio manual para dos discos de trabajo. Al abrir Texmates Nativo se comparte por Internet mediante Tailscale Funnel en el puerto 8443. Para trabajar sin publicar elegí Solo local.
 [Files]
 Source: "{#GetEnv('TEXMATES_STAGE')}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 [Icons]
 Name: "{group}\Texmates Nativo"; Filename: "{app}\Texmates.exe"; WorkingDir: "{app}"
+Name: "{group}\Solo local"; Filename: "{app}\Texmates.exe"; Parameters: "local"; WorkingDir: "{app}"
 [UninstallDelete]
 Type: files; Name: "{app}\admin\fallo.txt"
 [Code]

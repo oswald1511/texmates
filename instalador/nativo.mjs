@@ -3,8 +3,10 @@ import { once } from 'node:events'
 import { createServer } from 'node:net'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
+import { publicOrigin, share } from './funnel-nativo.mjs'
 
-const dir = import.meta.dirname
+const development = process.argv[3] === '--repositorio'
+const dir = development ? join(process.env.ProgramFiles,'TexmatesNativeTest') : import.meta.dirname
 const shell = join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
 const run = promisify(execFile)
 const control = action => run(shell, ['-NoProfile','-NonInteractive','-File',join(dir,'nativo.ps1'),action],
@@ -16,6 +18,8 @@ try {
   await once(lock,'listening')
   owns = true
   {
+    const sharing = process.argv[2] === 'compartir'
+    const origin = sharing ? await publicOrigin() : ''
     const closed = new Promise(resolve => {
       process.stdin.once('end',resolve)
       process.once('SIGINT',resolve)
@@ -29,20 +33,32 @@ try {
       Object.assign(process.env, {
         TEXMATES_NATIVE_TEST:'1', TEXMATES_WINDOWS_LAB:JSON.stringify(config),
         TEXMATES_LOCAL_TEST:'1', TEXMATES_PROJECT_LINKS:'1', PORT:'4193',
-        TEXMATES_TEST_ORIGIN:'', TEXMATES_COMPILER_KEY:'',
-        TEXMATES_DATA_DIR:join(process.env.LOCALAPPDATA,'TexmatesNativeTest','datos')
+        TEXMATES_TEST_ORIGIN:origin, TEXMATES_COMPILER_KEY:'', TEXMATES_NATIVE_SHARE:sharing ? '1' : '',
+        TEXMATES_DATA_DIR:join(process.env.LOCALAPPDATA,'TexmatesNativeTest',development ? 'ensayo-funnel' : sharing ? 'compartidos' : 'datos')
       })
-      const {httpServer,repo} = await import('./servidor/dist/index.js')
-      if (!httpServer.listening) await once(httpServer,'listening')
-      console.log('LOCAL http://127.0.0.1:4193')
-      await closed
-      httpServer.close()
-      await repo.shutdown()
+      const {httpServer,repo,hostServer} = development ? await import('../servidor/dist/index.js') : await import('./servidor/dist/index.js')
+      try {
+        if (!httpServer.listening) await once(httpServer,'listening')
+        if (sharing) {
+          hostServer.listen(4193,'127.0.0.1')
+          await once(hostServer,'listening')
+          console.log('[..] Verificando el enlace de Tailscale…')
+          await share(httpServer,origin,closed)
+        } else {
+          console.log('LOCAL http://127.0.0.1:4193')
+          await closed
+        }
+      } finally {
+        hostServer?.close()
+        httpServer.close()
+        await repo.shutdown()
+      }
     } finally { await control('detener') }
   }
 } catch (error) {
   console.error('[ERROR]', !owns ? 'Cerrá la otra instancia de Texmates Nativo.' :
-    'Revisá el permiso de Windows, los discos y la disponibilidad del puerto 4193.')
+    process.argv[2] === 'compartir' ? 'Revisá Tailscale, la autorización de Funnel y los puertos 4193 y 8443.' :
+      'Revisá el permiso de Windows, los discos y la disponibilidad del puerto 4193.')
   if (process.argv[2] === 'prueba') console.error(error)
   process.exitCode = 1
 } finally {

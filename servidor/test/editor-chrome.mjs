@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { chromium } from '@playwright/test'
 import { join } from 'node:path'
 
-export async function verify(base, restart, extraPackage = false, interrupt = false) {
+export async function verify(base, restart, extraPackage = false, interrupt = false, guest = base) {
   const browser = await chromium.launch({ channel: 'chrome' })
   let view, downloads = 0, errors = 0, step = 'inicio'
   const click = (p, name) => p.getByRole('button', { name, exact: true }).click()
@@ -64,7 +64,8 @@ ${text}
   try {
     const a = await open(base,'Ana')
     const link = a.url()
-    const reader = await open(base + view,'Leo',390)
+    assert.equal(new URL(link).origin,guest)
+    const reader = await open(guest + view,'Leo',390)
     const b = await open(link,'Beto')
     step = 'compilación nativa y lectura'
     await type(a, sample('Física') + '\n% prueba')
@@ -74,7 +75,7 @@ ${text}
     await compile(reader)
     assert.equal(await editor(reader).getAttribute('contenteditable'), 'false')
     assert.equal(await reader.evaluate(() => new Promise(resolve => {
-      const ws = new WebSocket(`ws://${location.host}/proyectos/${location.pathname.split('/').pop()}/sync`)
+      const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/proyectos/${location.pathname.split('/').pop()}/sync`)
       ws.onopen = () => { ws.close(); resolve(false) }
       ws.onerror = () => resolve(true)
     })), true)

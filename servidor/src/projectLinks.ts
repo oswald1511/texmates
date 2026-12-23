@@ -52,7 +52,7 @@ async function readName(req: IncomingMessage) {
 }
 
 export async function createProjectLinks(repo: Repo, origin: string, file: string, storageStatus: () => number,
-  clearDocument: (id: string) => Promise<void>, engine?: LatexEngine) {
+  clearDocument: (id: string) => Promise<void>, engine?: LatexEngine, hostOnly = false) {
   const keys = new Map<string, ProjectKeys>(Object.entries(await readFile(file, 'utf8')
     .then(text => JSON.parse(text) as Record<string, ProjectKeys>)
     .catch((error: NodeJS.ErrnoException) => {
@@ -63,7 +63,8 @@ export async function createProjectLinks(repo: Repo, origin: string, file: strin
   const cookieFlags = `; HttpOnly; SameSite=Strict${secure}`
   const assetKey = randomBytes(32).toString('base64url')
   const assetHash = hash(assetKey)
-  const assetCookie = `texmates_assets=${assetKey}; Path=/${cookieFlags}`
+  const prefix = hostOnly ? 'texmates_native' : 'texmates'
+  const assetCookie = `${prefix}_assets=${assetKey}; Path=/${cookieFlags}`
   const allowCreate = rateLimit(4)
   const allowLogin = rateLimit(120)
   const allowUpload = rateLimit(60)
@@ -122,7 +123,7 @@ export async function createProjectLinks(repo: Repo, origin: string, file: strin
     return null
   }
 
-  const hasGrant = (req: IncomingMessage, id: string) => grant(id, readCookie(req, 'texmates_document'))
+  const hasGrant = (req: IncomingMessage, id: string) => grant(id, readCookie(req, `${prefix}_document`))
   const link = (id: string, token: string) => `/doc/${id}#${token}`
   const sendJson = (res: ServerResponse, status: number, body: object) =>
     res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(body))
@@ -155,7 +156,7 @@ export async function createProjectLinks(repo: Repo, origin: string, file: strin
         repo.delete(doc.documentId)
         throw error
       }
-      sendJson(res, 201, { edit: link(doc.documentId, edit) })
+      sendJson(res, 201, { edit: (hostOnly ? origin : '') + link(doc.documentId, edit) })
     })
     queue = pending.catch(() => {})
     return pending
@@ -268,6 +269,7 @@ export async function createProjectLinks(repo: Repo, origin: string, file: strin
       return true
     }
     if (createProject) {
+      if (hostOnly) { res.writeHead(403).end(); return true }
       await create(res, await readName(req))
       return true
     }
@@ -288,7 +290,7 @@ export async function createProjectLinks(repo: Repo, origin: string, file: strin
     }
     await history(route.id)
     res.setHeader('Set-Cookie', [
-      `texmates_document=${token}; Path=/proyectos/${route.id}/${cookieFlags}`,
+      `${prefix}_document=${token}; Path=/proyectos/${route.id}/${cookieFlags}`,
       assetCookie,
     ])
     sendJson(res, 200, {
@@ -302,11 +304,20 @@ export async function createProjectLinks(repo: Repo, origin: string, file: strin
   }
 
   return {
+    async createLocal(req: IncomingMessage, res: ServerResponse) {
+      res.setHeader('Cache-Control','no-store')
+      if (!hostOnly || req.url !== '/proyectos' || req.method !== 'POST' ||
+          req.headers.host !== '127.0.0.1:4193' || req.headers.origin !== 'http://127.0.0.1:4193') {
+        res.writeHead(403).end()
+        return
+      }
+      await create(res, await readName(req))
+    },
     connect,
     handleRequest,
     watch: async (id: string, socket: WebSocket) => (await history(id)).watch(socket),
     track: (id: string) => history(id),
-    hasAssets: (req: IncomingMessage) => timingSafeEqual(hash(readCookie(req, 'texmates_assets')), assetHash),
+    hasAssets: (req: IncomingMessage) => timingSafeEqual(hash(readCookie(req, `${prefix}_assets`)), assetHash),
     authorize: (req: IncomingMessage, id: string) => req.headers.origin === origin ? hasGrant(req, id) : null,
   }
 }
