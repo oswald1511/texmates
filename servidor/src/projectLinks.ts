@@ -52,7 +52,7 @@ async function readName(req: IncomingMessage) {
 }
 
 export async function createProjectLinks(repo: Repo, origin: string, file: string, storageStatus: () => number,
-  clearDocument: (id: string) => Promise<void>, engine?: LatexEngine, hostOnly = false) {
+  clearDocument: (id: string) => Promise<void>, engine?: LatexEngine, nativeShare = false) {
   const keys = new Map<string, ProjectKeys>(Object.entries(await readFile(file, 'utf8')
     .then(text => JSON.parse(text) as Record<string, ProjectKeys>)
     .catch((error: NodeJS.ErrnoException) => {
@@ -63,7 +63,7 @@ export async function createProjectLinks(repo: Repo, origin: string, file: strin
   const cookieFlags = `; HttpOnly; SameSite=Strict${secure}`
   const assetKey = randomBytes(32).toString('base64url')
   const assetHash = hash(assetKey)
-  const prefix = hostOnly ? 'texmates_native' : 'texmates'
+  const prefix = nativeShare ? 'texmates_native' : 'texmates'
   const assetCookie = `${prefix}_assets=${assetKey}; Path=/${cookieFlags}`
   const allowCreate = rateLimit(4)
   const allowLogin = rateLimit(120)
@@ -156,7 +156,7 @@ export async function createProjectLinks(repo: Repo, origin: string, file: strin
         repo.delete(doc.documentId)
         throw error
       }
-      sendJson(res, 201, { edit: (hostOnly ? origin : '') + link(doc.documentId, edit) })
+      sendJson(res, 201, { edit: link(doc.documentId, edit) })
     })
     queue = pending.catch(() => {})
     return pending
@@ -269,7 +269,6 @@ export async function createProjectLinks(repo: Repo, origin: string, file: strin
       return true
     }
     if (createProject) {
-      if (hostOnly) { res.writeHead(403).end(); return true }
       await create(res, await readName(req))
       return true
     }
@@ -304,15 +303,6 @@ export async function createProjectLinks(repo: Repo, origin: string, file: strin
   }
 
   return {
-    async createLocal(req: IncomingMessage, res: ServerResponse) {
-      res.setHeader('Cache-Control','no-store')
-      if (!hostOnly || req.url !== '/proyectos' || req.method !== 'POST' ||
-          req.headers.host !== '127.0.0.1:4193' || req.headers.origin !== 'http://127.0.0.1:4193') {
-        res.writeHead(403).end()
-        return
-      }
-      await create(res, await readName(req))
-    },
     connect,
     handleRequest,
     watch: async (id: string, socket: WebSocket) => (await history(id)).watch(socket),

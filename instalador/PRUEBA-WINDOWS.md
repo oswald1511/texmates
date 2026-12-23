@@ -18,7 +18,8 @@ Home y el primer inicio en una PC limpia están en evaluación.
 4. En Inicio, abrí **Texmates Nativo** como usuario normal. Para compartir,
    el programa descarga Tailscale si falta. Aceptá su instalación si estás
    de acuerdo, iniciá sesión en Tailscale y autorizá Funnel desde el panel.
-   Esto publica el editor en Internet por HTTPS en el puerto 8443.
+   Esto publica el editor en Internet por HTTPS en el puerto 8443. Cualquiera
+   con la dirección de inicio puede crear proyectos y compilar en tu PC.
    **Solo local** permite probar sin publicar y usa proyectos separados.
 5. Cuando se abra el navegador, creá un documento y pulsá **Compilar PDF**.
    Desde el editor, mandale el enlace de edición a un compañero por privado.

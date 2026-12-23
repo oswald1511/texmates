@@ -59,7 +59,7 @@ process.stdin.resume().once('end', () => {
         New-Item -ItemType File "$dir\funnel" | Out-Null
     }
     Until { (Field 'state').Text -eq 'Compartiendo' }
-    $expected = if ($Nativo) { 'http://127.0.0.1:4193' } else { 'https://demo.example.ts.net' }
+    $expected = if ($Nativo) { 'https://demo.example.ts.net:8443' } else { 'https://demo.example.ts.net' }
     if ($opened[1] -ne $expected -or !(Field 'tray').Visible -or (Field 'authorization')) { throw 'Inicio incorrecto.' }
     $form.Close()
     if ($form.Visible -or (Field 'server').HasExited) { throw 'Se interrumpio el servidor.' }

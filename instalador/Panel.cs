@@ -131,8 +131,8 @@ sealed class PanelTexmates : Form {
         } else if(Regex.IsMatch(line,@"^COMPARTIENDO https://[a-z0-9-]+\.[a-z0-9-]+\.ts\.net:8443$")) {
             authorization = null;
             open.Text = "Abrir editor";
-            address = "http://127.0.0.1:4193";
-            Status("Compartiendo",line.Substring(13) + "\nSolo vos podés crear proyectos. Compartí cada enlace desde el editor.");
+            address = line.Substring("COMPARTIENDO ".Length);
+            Status("Compartiendo",address + "\nCualquiera con esta dirección puede crear proyectos en tu PC.");
             open.Enabled = editor.Enabled = true;
             Browse(address);
         } else if(line == "LOCAL http://127.0.0.1:4193") {

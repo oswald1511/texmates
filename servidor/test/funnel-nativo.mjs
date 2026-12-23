@@ -43,19 +43,18 @@ async function start() {
     child.once('error',reject)
     child.once('exit',()=>reject(Error('No se abrió el túnel experimental.')))
   })
-  assert.equal((await fetch(host)).status,200)
-  assert.equal((await fetch(guest)).status,403)
-  for (const [target,origin] of [[guest,guest],[guest,host],[host,guest]]) {
-    const response = await fetch(`${target}/proyectos`,{method:'POST',headers:{origin},body:'Control'})
+  assert.equal((await fetch(guest)).status,200)
+  for (const origin of [host,'https://example.org']) {
+    const response = await fetch(`${guest}/proyectos`,{method:'POST',headers:{origin},body:'Control'})
     assert.equal(response.status,403)
   }
-  console.log('Creación pública y orígenes cruzados rechazados.')
+  console.log('Inicio público disponible y orígenes cruzados rechazados.')
 }
 try {
   await start()
-  await verify(host,async () => {
+  await verify(guest,async () => {
     await stop(true)
     console.log('Túnel retirado tras interrumpir el anfitrión.')
     await start()
-  },true,false,guest)
+  },true)
 } finally { await stop() }

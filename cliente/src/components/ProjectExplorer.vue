@@ -207,7 +207,7 @@ function copy(path: string) {
         <input ref="input" type="file" hidden multiple :accept="'.png,.jpg,.jpeg,.tex,.bib,.sty,.cls,.txt,.bst,.cfg,.def' + (pdfFigures ? ',.pdf' : '')" @change="upload(input?.files ?? null, destination)">
       </template>
     </header>
-    <small v-if="pdfFigures && !readonly" class="figure-note" role="status">{{ busy ? 'Procesando archivos…' : 'Figuras PDF: se guarda la primera página como PNG con el nombre original.' }}</small>
+    <small v-if="busy && !readonly" class="figure-note" role="status">Procesando archivos…</small>
     <div class="list">
       <div v-for="item in rows" :key="item.id" class="row" :class="{active:item.id === active}" :title="item.path"
         :draggable="!readonly && item.id !== 'main.tex'" @dragstart="dragged = item; $event.dataTransfer?.setData('text/plain', item.path)" @dragend="dragged = undefined"

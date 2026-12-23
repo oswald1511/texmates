@@ -67,6 +67,27 @@ ${text}
     assert.equal(new URL(link).origin,guest)
     const reader = await open(guest + view,'Leo',390)
     const b = await open(link,'Beto')
+    step = 'opciones del proyecto, tema y cursor en la primera línea'
+    assert.equal(await reader.locator('.project-menu').count(),0)
+    assert.equal(await a.locator('.toolbar-left .share-links + .theme-toggle').count(),1)
+    assert.equal(await a.getByText('Figuras PDF:',{exact:false}).count(),0)
+    await a.locator('.file-title').click()
+    assert.equal(await a.locator('dialog[open]').count(),0)
+    await a.locator('.project-menu summary').click()
+    assert.equal(await a.locator('dialog[open]').count(),0)
+    await click(a,'Eliminar proyecto')
+    assert.ok(await a.getByRole('button',{name:'Eliminar definitivamente'}).isDisabled())
+    await click(a,'Cancelar')
+    await editor(b).focus()
+    await b.keyboard.press('Control+Home')
+    await b.keyboard.press('ArrowRight')
+    const label = a.locator('.cm-line:first-child [aria-label="Cursor de Beto"] > span:last-child').first()
+    await label.waitFor()
+    assert.ok(await label.evaluate(el => el.getBoundingClientRect().top >= el.closest('.cm-scroller').getBoundingClientRect().top))
+    if (process.env.TEXMATES_QA_DIR) await a.screenshot({
+      path: join(process.env.TEXMATES_QA_DIR,'qa-primera-linea.png'),
+      clip: { x:0, y:0, width:900, height:210 },
+    })
     step = 'compilación nativa y lectura'
     await type(a, sample('Física') + '\n% prueba')
     await contains(reader,'Física')

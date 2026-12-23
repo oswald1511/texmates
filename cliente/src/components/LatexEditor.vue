@@ -219,6 +219,18 @@ function jump(issue: LatexIssue) {
 const projectName = ref('')
 const confirmation = ref('')
 const settings = ref<HTMLDialogElement>()
+const projectMenu = ref<HTMLDetailsElement | null>(null)
+function closeProjectMenu() {
+  if (!projectMenu.value?.open) return
+  projectMenu.value.open = false
+  projectMenu.value.querySelector('summary')?.focus()
+}
+function openProjectSettings() {
+  closeProjectMenu()
+  confirmation.value = ''
+  settingsError.value = ''
+  settings.value?.showModal()
+}
 const saving = ref(false)
 const settingsError = ref('')
 async function updateProject() {
@@ -1045,7 +1057,10 @@ function closeShareMenu() {
   shareMenu.value.querySelector('summary')?.focus()
 }
 
-function dismissShareMenu(event: PointerEvent) {
+function dismissMenus(event: PointerEvent) {
+  if (projectMenu.value?.open && !projectMenu.value.contains(event.target as Node)) {
+    projectMenu.value.open = false
+  }
   if (shareMenu.value?.open && !shareMenu.value.contains(event.target as Node)) {
     shareMenu.value.open = false
   }
@@ -1217,7 +1232,7 @@ onUnmounted(() => {
 
 onMounted(() => {
   window.addEventListener('resize', updateViewportWidth)
-  window.addEventListener('pointerdown', dismissShareMenu, { signal: editorLoad.signal })
+  window.addEventListener('pointerdown', dismissMenus, { signal: editorLoad.signal })
   window.addEventListener('storage', event => {
     if (event.key !== nameKey && event.key !== colorKey) return
     const name = preference(nameKey)
@@ -1298,6 +1313,7 @@ onMounted(() => {
           </details>
           <span v-if="shareMessage" class="share-feedback" role="status">{{ shareMessage }}</span>
         </div>
+        <ThemeToggle />
       </div>
       <div class="toolbar-center">
         <button 
@@ -1333,7 +1349,6 @@ onMounted(() => {
             <span class="presence-indicator" :style="{ backgroundColor: cursor.userColor }"></span>
           </div>
         </div>
-        <ThemeToggle />
         <!-- Usuario actual -->
         <button v-if="presenceConnected" type="button" class="presence-avatar current-user" :style="{ backgroundColor: currentUserColor }"
           :title="`${currentUserName} · Editar perfil`" aria-label="Editar perfil" @click="openProfile">
@@ -1416,10 +1431,16 @@ onMounted(() => {
       <div class="panel editor-panel">
         <div class="panel-header">
           <span class="file-title">{{ projectName || 'Editor LaTeX' }} · {{ activePath }}{{ readOnly ? ' · Solo lectura' : '' }}</span>
-          <button v-if="usesProjectLinks && editorReady && !readOnly" class="btn btn-small btn-secondary"
-            :title="projectName ? 'Eliminar proyecto' : 'Asignar nombre al proyecto'"
-            :aria-label="projectName ? 'Eliminar proyecto' : 'Asignar nombre al proyecto'"
-            @click="confirmation = ''; settingsError = ''; settings?.showModal()">{{ projectName ? '⋯' : 'Nombrar' }}</button>
+          <template v-if="usesProjectLinks && editorReady && !readOnly">
+            <details v-if="projectName" ref="projectMenu" class="project-menu" @keydown.esc="closeProjectMenu">
+              <summary class="btn btn-small btn-secondary" title="Opciones del proyecto" aria-label="Opciones del proyecto">⋯</summary>
+              <div class="share-menu">
+                <button type="button" class="btn btn-small btn-secondary" @click="openProjectSettings">Eliminar proyecto</button>
+              </div>
+            </details>
+            <button v-else class="btn btn-small btn-secondary" type="button" aria-label="Asignar nombre al proyecto"
+              @click="openProjectSettings">Nombrar</button>
+          </template>
         </div>
         <div v-if="editorLoadFailed" class="editor-load-status" role="alert">
           {{ editorLoadMessage }}
@@ -1543,6 +1564,11 @@ onMounted(() => {
   border-radius: 6px;
 }
 .share-feedback { pointer-events: none; font-size: 13px; color: var(--text-h); }
+.project-menu { position:relative; flex:none }
+.project-menu summary { list-style:none; cursor:pointer }
+.project-menu summary::-webkit-details-marker { display:none }
+.project-menu .share-menu { left:auto; right:0 }
+.project-menu .share-menu button { color:var(--error) }
 
 .files-toggle-icon {
   width: 20px;
@@ -1816,7 +1842,8 @@ onMounted(() => {
 .editor-container :deep(.cm-content) {
   min-width: 0;
   box-sizing: border-box;
-  padding: 4px 0 !important;
+  /* La etiqueta del cursor remoto mide 16 px por encima de la línea. */
+  padding: 20px 0 4px !important;
   caret-color: var(--text-h) !important;
   text-align: left !important;
 }
@@ -1967,6 +1994,7 @@ onMounted(() => {
 }
 
 @media (max-width: 760px) {
+  .toolbar-left, .toolbar-right { gap: 6px; min-width: max-content; }
   .toolbar {
     flex-wrap: wrap;
   }

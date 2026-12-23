@@ -41,12 +41,10 @@ try {
         TEXMATES_TEST_ORIGIN:origin, TEXMATES_COMPILER_KEY:'', TEXMATES_NATIVE_SHARE:sharing ? '1' : '',
         TEXMATES_DATA_DIR:join(process.env.LOCALAPPDATA,'TexmatesNativeTest',development ? 'ensayo-funnel' : sharing ? 'compartidos' : 'datos')
       })
-      const {httpServer,repo,hostServer} = development ? await import('../servidor/dist/index.js') : await import('./servidor/dist/index.js')
+      const {httpServer,repo} = development ? await import('../servidor/dist/index.js') : await import('./servidor/dist/index.js')
       try {
         if (!httpServer.listening) await once(httpServer,'listening')
         if (sharing) {
-          hostServer.listen(4193,'127.0.0.1')
-          await once(hostServer,'listening')
           console.log('[..] Verificando el enlace de Tailscale…')
           await share(httpServer,origin,closed)
         } else {
@@ -54,7 +52,6 @@ try {
           await closed
         }
       } finally {
-        hostServer?.close()
         httpServer.close()
         await repo.shutdown()
       }

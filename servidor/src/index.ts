@@ -103,11 +103,6 @@ const testFrontend = hasAssets
 
 // Servidor HTTP para el estado y la conexión WebSocket colaborativa.
 async function handleHttp(req: IncomingMessage, res: ServerResponse) {
-  if (nativeShare && req.url?.split('?')[0] === '/') {
-    res.writeHead(403, {'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'})
-    res.end('Pedile al anfitrión el enlace de edición o lectura del proyecto.')
-    return
-  }
   if (await projectLinks?.handleRequest(req, res)) return
   if (testAccess && req.url === '/acceso-prueba') {
     testAccess.handleRequest(req, res)
@@ -194,18 +189,6 @@ wsServer.on('error', (err) => {
   console.error('WebSocket error:', err)
 })
 
-// Funnel solo recibe el puerto efímero. La creación queda en otro socket.
-const hostServer = nativeShare ? createServer((req,res) => {
-  res.setHeader('X-Frame-Options','DENY')
-  if (req.headers.host !== '127.0.0.1:4193') { res.writeHead(403).end(); return }
-  if (req.url === '/proyectos') {
-    void projectLinks!.createLocal(req,res).catch(() => res.destroy())
-    return
-  }
-  void testFrontend!(req,res).then(ok => {
-    if (!ok) res.writeHead(404).end()
-  }).catch(() => res.destroy())
-}) : null
 httpServer.listen(nativeShare ? 0 : PORT, isTest ? testHost : undefined, () => {
   if (testAccess) {
     const expiration = testAccess.start(() => closeTestConnections(1008, 'Invitación vencida'))
@@ -218,4 +201,4 @@ httpServer.listen(nativeShare ? 0 : PORT, isTest ? testHost : undefined, () => {
 })
 
 // Exportar para testing
-export { repo, wss, httpServer, hostServer }
+export { repo, wss, httpServer }

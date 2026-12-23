@@ -12,7 +12,7 @@ export class SetupError extends Error {}
 
 export async function installTailscale(signal) {
   if (existsSync(cli)) return
-  console.log('[..] Descargando Tailscale desde pkgs.tailscale.com…')
+  console.log('[..] Descargando Tailscale…')
   const timeout = AbortSignal.timeout(300_000)
   const response = await fetch(`https://pkgs.tailscale.com/stable/${msi}`, {
     signal: signal ? AbortSignal.any([signal,timeout]) : timeout,

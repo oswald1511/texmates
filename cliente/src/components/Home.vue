@@ -12,12 +12,6 @@ const showUrl = ref('')
 const creating = ref(false)
 const projectError = ref('')
 const projectName = ref('')
-const nativeHost = location.origin === 'http://127.0.0.1:4193'
-function nativeLink(link: URL) {
-  return nativeHost && /^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.ts\.net:8443$/.test(link.origin) &&
-    !link.username && !link.password && !link.search &&
-    /^\/doc\/[1-9A-HJ-NP-Za-km-z]+$/.test(link.pathname) && /^#[A-Za-z0-9_-]{43}$/.test(link.hash)
-}
 
 // Tipo para el proyecto multi-archivo
 type ProjectData = {
@@ -43,10 +37,6 @@ async function crearNuevoDocumento() {
       if (!result.ok) throw new Error('No se pudo crear el documento')
       const { edit } = await result.json()
       const link = new URL(edit, window.location.origin)
-      if (nativeLink(link)) {
-        location.assign(link.href)
-        return
-      }
       void navigator.clipboard?.writeText(link.href).catch(() => {})
       await router.push(`${link.pathname}${link.hash}`)
       return
@@ -136,10 +126,6 @@ function irAlEditor() {
     if (usesProjectLinks) {
       try {
         const link = new URL(url, window.location.origin)
-        if (nativeLink(link)) {
-          location.assign(link.href)
-          return
-        }
         if (link.origin === window.location.origin && /^\/doc\/[1-9A-HJ-NP-Za-km-z]+$/.test(link.pathname)
           && /^#[A-Za-z0-9_-]{43}$/.test(link.hash)) {
           void router.push(`${link.pathname}${link.hash}`)
