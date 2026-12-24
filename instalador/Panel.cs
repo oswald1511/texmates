@@ -151,6 +151,12 @@ sealed class PanelTexmates : Form {
             admin.Visible = true;
             admin.Start();
             Browse(address);
+        } else if(line == "RECONECTANDO" && address != null) {
+            Status("Reconectando","Esperando que vuelva el enlace de Tailscale. El servidor sigue abierto.");
+            open.Enabled = editor.Enabled = false;
+        } else if(line == "RECONECTADO" && address != null) {
+            Status("Compartiendo",address + "\nCualquiera con esta dirección puede crear proyectos en tu PC.");
+            open.Enabled = editor.Enabled = true;
         } else if(line.StartsWith("[..] ")) detail.Text = line.Substring(5);
 #else
         if(Regex.IsMatch(line,@"^ONLINE https://[a-zA-Z0-9.-]+\.ts\.net$")) {

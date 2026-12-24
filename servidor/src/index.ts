@@ -150,7 +150,8 @@ httpServer.on('upgrade', (request, socket, head) => {
     socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
     return
   }
-  if (isTest && (limitedStorage?.failure || wsServer.clients.size + presenceServer.clients.size + readers.clients.size >= connectionLimit)) {
+  if (isTest && (limitedStorage?.failure || projectLinks && !projectLinks.reserve(request) ||
+      wsServer.clients.size + presenceServer.clients.size + readers.clients.size >= connectionLimit)) {
     socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
     return
   }
@@ -196,7 +197,8 @@ httpServer.on('upgrade', (request, socket, head) => {
 // aunque el navegador ya no vaya a enviar el mensaje de ingreso.
 if (useProjectLinks) {
   for (const server of [wsServer, presenceServer]) {
-    server.on('connection', socket => {
+    server.on('connection', (socket, request) => {
+      projectLinks?.reserve(request, socket)
       const deadline = setTimeout(() => socket.terminate(), 15_000)
       const cancel = () => clearTimeout(deadline)
       socket.once('message', cancel)
@@ -204,6 +206,7 @@ if (useProjectLinks) {
     })
   }
 }
+readers.on('connection', (socket, request) => projectLinks?.reserve(request, socket))
 
 wsServer.on('error', (err) => {
   console.error('WebSocket error:', err)

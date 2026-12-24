@@ -125,6 +125,66 @@ ${text}
     await Promise.all([type(a,' Tres',false),type(b,' Cuatro',false)])
     await a.context().setOffline(false)
     await converge('Tres','Cuatro')
+    if (new URL(base).port === '4192') {
+      step = 'borrador tras cerrar sin conexión'
+      const clean = p => p.waitForFunction(() =>
+        !Object.keys(localStorage).some(k => k.startsWith('texmates-draft:')))
+      await clean(a)
+      await a.context().setOffline(true)
+      await a.getByText(/Reconectando al documento/).waitFor()
+      await type(a,' SinRed',false)
+      await a.getByText(/Cambios pendientes/).waitFor()
+      if (process.env.TEXMATES_QA_DIR) await a.screenshot({
+        path: join(process.env.TEXMATES_QA_DIR,'qa-pendiente.png'),
+        clip: { x:0, y:0, width:900, height:210 },
+      })
+      assert.ok(await a.evaluate(() => Object.keys(localStorage).some(k => k.startsWith('texmates-draft:'))))
+      await a.goto('about:blank')
+      await type(b,' ConRed',false)
+      await contains(reader,'ConRed')
+      await a.context().setOffline(false)
+      await a.goto(link)
+      await converge('SinRed','ConRed')
+      await clean(a)
+      await contains(reader,'SinRed')
+      await clean(reader)
+      console.log('Borrador recuperado y retirado después de la confirmación del servidor')
+      step = 'límite por navegador'
+      const admitted = await reader.evaluate(async () => {
+        const sockets = []
+        try {
+          for (let i=0; i<11; i++) {
+            const socket = new WebSocket(`ws://${location.host}/proyectos/${location.pathname.split('/').pop()}/lectura`)
+            sockets.push(socket)
+            const opened = await new Promise(resolve => {
+              socket.onopen = () => resolve(true)
+              socket.onerror = () => resolve(false)
+            })
+            if (!opened) return i
+          }
+          return 11
+        } finally { for (const socket of sockets) socket.close() }
+      })
+      assert.equal(admitted,10)
+      step = 'reinicio del anfitrión con editores abiertos'
+      await restart()
+      await a.getByText(/Reconectando al documento/).waitFor()
+      await Promise.all([type(a,' AlVolver',false),type(b,' OtroCambio',false)])
+      await converge('AlVolver','OtroCambio')
+      await contains(reader,'AlVolver')
+      await Promise.all([clean(a),clean(b)])
+      console.log('Límite por navegador, reinicio con cambios pendientes y reconexión sin recargar correctos')
+      step = 'reanudación tras salto del reloj'
+      await a.evaluate(() => {
+        const now = Date.now
+        Date.now = () => now() + 600_000
+      })
+      await a.getByText(/Reconectando al documento/).waitFor()
+      await type(a,' Reanudado',false)
+      await contains(b,'Reanudado')
+      await clean(a)
+      console.log('Recuperación tras salto de diez minutos del reloj del editor')
+    }
     await b.reload()
     await contains(b,'Cuatro')
     if (process.env.TEXMATES_QA_DIR) {

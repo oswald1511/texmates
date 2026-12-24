@@ -28,6 +28,8 @@ import {createInterface} from 'node:readline'
 const native = process.argv[2] === 'compartir'
 let projects = [{id:'abcdefghijkm',name:'Trabajo '+String.fromCharCode(241),documents:128,images:2048,users:2}]
 createInterface({input:process.stdin}).on('line',line=>{
+  if(line==='TEST_DOWN') return console.log('RECONECTANDO')
+  if(line==='TEST_UP') return console.log('RECONECTADO')
   if(line.startsWith('DELETE ')) {
     if(line!=='DELETE '+projects[0].id+' '+Buffer.from(projects[0].name).toString('base64')) process.exit(10)
     projects=[]
@@ -107,6 +109,12 @@ process.stdin.resume().once('end', () => {
         try { (AdminField 'manage').PerformClick() } finally { $timer.Dispose() }
         if ($result.error -or $result.phase -ne 2) {throw "Administracion: $($result.error)"}
         'OK: panel privado, cuota, lista, confirmacion y borrado.'
+        (Field 'server').StandardInput.WriteLine('TEST_DOWN')
+        Until { !(Field 'open').Enabled }
+        (Field 'server').StandardInput.WriteLine('TEST_UP')
+        Until { (Field 'open').Enabled }
+        if ($opened.Count -ne 2) {throw 'Se abrio otra ventana al reconectar.'}
+        'OK: reconexion del tunel sin duplicar ventanas.'
     }
     $form.Close()
     if ($form.Visible -or (Field 'server').HasExited) { throw 'Se interrumpio el servidor.' }
@@ -123,5 +131,11 @@ process.stdin.resume().once('end', () => {
         (Field 'stop').PerformClick()
         Until { $form.IsDisposed }
     }
-    Remove-Item -LiteralPath $dir.FullName -Recurse -Force
+    for ($i=0; $i -lt 10; $i++) {
+        try { Remove-Item -LiteralPath $dir.FullName -Recurse -Force -ErrorAction Stop; break }
+        catch [IO.IOException] {
+            if ($i -eq 9) { throw }
+            Start-Sleep -Milliseconds 200
+        }
+    }
 }

@@ -82,7 +82,7 @@ if (process.argv[2] === 'vigilar' && process.send) {
   child.once('exit',() => process.exit(0))
 }
 
-export async function share(server,origin,closed) {
+async function publish(server,origin,closed,ready) {
   const {port,address} = server.address()
   if (address !== '127.0.0.1' || port === 4193) throw Error('Dirección de escucha incorrecta.')
   const watcher = fork(new URL(import.meta.url),['vigilar',String(port)],{windowsHide:true})
@@ -97,10 +97,39 @@ export async function share(server,origin,closed) {
       const health = await fetch(`${origin}/health`,{redirect:'error',signal:AbortSignal.timeout(4000)}).catch(()=>null)
       if (health?.ok && (await health.json()).status === 'ok') break
     }
-    console.log(`COMPARTIENDO ${origin}`)
+    ready()
     if (await stop === 'exit') throw Error('Se interrumpió Funnel.')
   } finally {
     if (watcher.connected) watcher.disconnect()
     await exited
+  }
+}
+
+// Mantener el servidor y su puerto mientras vuelve la red. Nunca publicar
+// en otra cuenta ni sustituir una configuración que ocupó el puerto.
+export async function share(server,origin,closed,launch=publish,resolveOrigin=publicOrigin,pause=delay) {
+  const controller = new AbortController()
+  const {signal} = controller
+  closed.then(() => controller.abort())
+  let started = false
+  let retry = 2000
+  while (!signal.aborted) {
+    try {
+      if (started) {
+        await pause(retry,undefined,{signal})
+        retry = Math.min(30000,retry*2)
+        if (await resolveOrigin() !== origin || signal.aborted) continue
+      }
+      await launch(server,origin,closed,() => {
+        console.log(started ? 'RECONECTADO' : `COMPARTIENDO ${origin}`)
+        started = true
+        retry = 2000
+      })
+      return
+    } catch (error) {
+      if (signal.aborted) return
+      if (!started) throw error
+      console.log('RECONECTANDO')
+    }
   }
 }

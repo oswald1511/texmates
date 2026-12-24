@@ -1,4 +1,4 @@
-import { updateText } from '@automerge/automerge'
+import { hasHeads, updateText } from '@automerge/automerge'
 import { isValidAutomergeUrl, type DocHandle, type Repo } from '@automerge/automerge-repo'
 import { randomUUID } from 'node:crypto'
 import { readFile, rename, writeFile } from 'node:fs/promises'
@@ -242,5 +242,12 @@ export async function openHistory(repo: Repo, id: string, file: string, director
     handle.off('change', schedule)
     repo.delete(handle.documentId)
   }
-  return { request, watch, current, archived, serialize, dispose }
+  function confirm(heads: string[]) {
+    return serialize(async () => {
+      if (!hasHeads(current(), heads)) return false
+      await repo.flush([handle.documentId])
+      return true
+    })
+  }
+  return { request, watch, current, archived, serialize, dispose, confirm }
 }

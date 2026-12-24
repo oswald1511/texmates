@@ -73,6 +73,25 @@ export async function createProjectLinks(repo: Repo, origin: string, file: strin
   const allowVersion = rateLimit(60)
   const allowCompile = rateLimit(120)
   const allowProgress = rateLimit(1500)
+  const allowConfirm = rateLimit(900)
+  const browserKey = (req: IncomingMessage) => readCookie(req, `${prefix}_browser`)
+  const byBrowser = new Map<string, Set<WebSocket>>()
+  function reserve(req: IncomingMessage, socket?: WebSocket) {
+    // Agrupar pestañas sin depender de la IP del proxy. No otorga permisos.
+    const key = browserKey(req)
+    if (!tokenFormat.test(key)) return true // clientes abiertos antes de actualizar
+    const group = byBrowser.get(key) ?? new Set<WebSocket>()
+    if (group.size >= 12) return false
+    if (socket) {
+      byBrowser.set(key, group)
+      group.add(socket)
+      socket.once('close', () => {
+        group.delete(socket)
+        if (!group.size) byBrowser.delete(key)
+      })
+    }
+    return true
+  }
   const compiler = engine ? createCompiler(engine) : null
   const histories = new Map<string, ReturnType<typeof openHistory>>()
   const directory = (id: string) => `${file}.imagenes/${hash(id).toString('hex')}`
@@ -297,6 +316,18 @@ export async function createProjectLinks(repo: Repo, origin: string, file: strin
     if (!createProject && route && req.method === 'GET') {
       const access = hasGrant(req, route.id)
       if (access) res.setHeader('Set-Cookie', assetCookie)
+      const requested = req.headers['x-texmates-heads']
+      if (requested !== undefined && storageStatus() === 204) {
+        if (access?.role !== 'edit') res.writeHead(403).end()
+        else if (typeof requested !== 'string' || !/^[a-f0-9]{64}(,[a-f0-9]{64}){0,63}$/.test(requested)) res.writeHead(400).end()
+        else if (!allowConfirm()) res.writeHead(429).end()
+        else {
+          const saved = await (await history(route.id)).confirm(requested.split(','))
+          if (saved) res.setHeader('X-Texmates-Saved', '1')
+          res.writeHead(saved ? storageStatus() : 409).end()
+        }
+        return true
+      }
       res.writeHead(access ? storageStatus() : 403).end()
       return true
     }
@@ -326,6 +357,7 @@ export async function createProjectLinks(repo: Repo, origin: string, file: strin
     await history(route.id)
     res.setHeader('Set-Cookie', [
       `${prefix}_document=${token}; Path=/proyectos/${route.id}/${cookieFlags}`,
+      ...(!tokenFormat.test(browserKey(req)) ? [`${prefix}_browser=${randomBytes(32).toString('base64url')}; Path=/${cookieFlags}`] : []),
       assetCookie,
     ])
     sendJson(res, 200, {
@@ -339,7 +371,7 @@ export async function createProjectLinks(repo: Repo, origin: string, file: strin
   }
 
   return {
-    listProjects, deleteFromPanel,
+    listProjects, deleteFromPanel, reserve,
     connect,
     handleRequest,
     watch: async (id: string, socket: WebSocket) => (await history(id)).watch(socket),

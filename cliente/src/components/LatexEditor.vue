@@ -22,6 +22,7 @@ import { compileRemote } from '../lib/remoteLatex'
 import ProjectExplorer from './ProjectExplorer.vue'
 import { entries, imageUrl, validPath, type Entry, type TreeData } from '../lib/projectTree'
 import { usesProjectLinks, webSocketUrl } from '../lib/webSocketUrl'
+import { pendingDraft } from '../lib/pendingDraft'
 
 const loadPreview = () => import('./PdfPreview.vue')
 const PdfPreview = defineAsyncComponent(loadPreview)
@@ -187,6 +188,12 @@ const shareMessage = ref('')
 const shareMenu = ref<HTMLDetailsElement | null>(null)
 let shareTimer: number | undefined
 const projectStatus = ref('')
+const draftStatus = ref('')
+const documentConnected = ref(false)
+const connectionMessage = computed(() => [
+  !documentConnected.value ? 'Reconectando al documento…' : !presenceConnected.value ? 'Reconectando cursores…' : '',
+  draftStatus.value,
+].filter(Boolean).join(' · '))
 let statusTimer: number | undefined
 const isCompiling = ref(false)
 const packageProgress = ref('')
@@ -1037,16 +1044,32 @@ async function authorizeProject(id: string, signal: AbortSignal) {
   viewLink.value = access.view ?? ''
 }
 
+let resetDocumentSocket = () => {}
+let previousCheck = Date.now()
+let unreachable = false
 async function checkProjectStatus() {
   if (editorLoad.signal.aborted) return
+  const now = Date.now()
+  const resumed = now - previousCheck > 90_000
+  previousCheck = now
   try {
-    const response = await fetch(`/proyectos/${docId.value}/acceso`, { signal: editorLoad.signal })
+    const response = await fetch(`/proyectos/${docId.value}/acceso`, {
+      signal: AbortSignal.any([editorLoad.signal, AbortSignal.timeout(8000)]),
+    })
+    if (response.status === 204 && (resumed || unreachable)) {
+      // Al volver de suspensión un socket puede seguir figurando abierto.
+      resetDocumentSocket()
+      presenceSocket?.close()
+      unreachable = false
+    }
     if (response.status === 507 || response.status === 503) {
       projectStatus.value = 'El almacenamiento no está disponible. Los cambios nuevos no se guardan ni se sincronizan.'
-      return
-    }
+    } else if (response.status === 204) projectStatus.value = ''
   } catch {
-    // Una desconexión transitoria no cierra el editor.
+    if (!editorLoad.signal.aborted) {
+      unreachable = true
+      documentConnected.value = false
+    }
   }
   if (!editorLoad.signal.aborted) statusTimer = window.setTimeout(checkProjectStatus, 5_000)
 }
@@ -1089,7 +1112,9 @@ function readLive(id: string, signal: AbortSignal) {
     function connect() {
       if (signal.aborted) return
       socket = new WebSocket(webSocketUrl(`/proyectos/${id}/lectura`))
+      resetDocumentSocket = () => socket.close()
       socket.onmessage = event => {
+        documentConnected.value = true
         const doc: ProjectData = JSON.parse(event.data)
         currentDoc.value = doc
         projectFiles.value = doc.files
@@ -1112,6 +1137,7 @@ function readLive(id: string, signal: AbortSignal) {
         resolve()
       }
       socket.onclose = () => {
+        documentConnected.value = false
         if (!signal.aborted) retry = window.setTimeout(connect, 1000)
       }
     }
@@ -1128,11 +1154,22 @@ async function syncEditor(id: string, signal: AbortSignal) {
   const documentUrl = `automerge:${id}`
   if (!isValidAutomergeUrl(documentUrl)) throw new Error('Proyecto inválido')
   const path = usesProjectLinks ? `/proyectos/${id}/sync` : ''
-  const networkAdapter = new BrowserWebSocketClientAdapter(webSocketUrl(path))
+  class SingleConnection extends BrowserWebSocketClientAdapter {
+    override connect(...args: Parameters<BrowserWebSocketClientAdapter['connect']>) {
+      if (signal.aborted || this.socket?.readyState === WebSocket.OPEN) return
+      this.socket?.close()
+      super.connect(...args)
+    }
+  }
+  const networkAdapter = new SingleConnection(webSocketUrl(path), 7000)
+  resetDocumentSocket = () => networkAdapter.socket?.close()
+  networkAdapter.on('peer-candidate', () => { documentConnected.value = true })
+  networkAdapter.on('peer-disconnected', () => { documentConnected.value = false })
   repo = new Repo({ network: [networkAdapter] })
   await waitForSyncPeer(networkAdapter, signal)
   docHandle = await repo.find<ProjectData>(documentUrl, { signal })
   signal.throwIfAborted()
+  if (usesProjectLinks) pendingDraft(docHandle, signal, text => { draftStatus.value = text })
   const initDoc = docHandle.doc()!
   projectFiles.value = { ...initDoc.files }
   activeFile.value = initDoc.files['main.tex'] !== undefined ? 'main.tex' : Object.keys(initDoc.files)[0] ?? 'main.tex'
@@ -1172,6 +1209,11 @@ async function initEditor() {
   docId.value = id
   loadPanelLayout(id)
   const signal = editorLoad.signal
+  window.addEventListener('offline', () => {
+    documentConnected.value = false
+    resetDocumentSocket()
+    presenceSocket?.close()
+  }, { signal })
   const deadline = window.setTimeout(() => {
     editorLoad.abort(new Error('El servidor tardó demasiado en responder'))
   }, 20_000)
@@ -1197,6 +1239,7 @@ async function initEditor() {
     connectPresence()
     updateLocalCursor(0, 0)
     refreshCursors()
+    previousCheck = Date.now()
     if (usesProjectLinks) statusTimer = window.setTimeout(checkProjectStatus, 5_000)
   } catch (error) {
     if (signal.reason?.name === 'AbortError') return
@@ -1329,13 +1372,6 @@ onMounted(() => {
         </button>
       </div>
       <div class="toolbar-right">
-        <span
-          v-if="editorReady && !presenceConnected"
-          class="sync-status"
-          role="status"
-          aria-label="Presencia desconectada"
-          title="Presencia desconectada"
-        >●</span>
         <!-- Presence / Usuarios conectados -->
         <div class="presence-avatars" v-if="connectedUsers.length > 0">
           <div 
@@ -1357,6 +1393,7 @@ onMounted(() => {
       </div>
     </div>
 
+    <p v-if="editorReady && connectionMessage" class="compiler-download sync-status" role="status">{{ connectionMessage }}</p>
     <p v-if="projectStatus" class="compiler-download" role="alert">{{ projectStatus }}</p>
     <p v-if="packageProgress" class="compiler-download" role="status">{{ packageProgress }}</p>
     <p v-if="compilerDownload" class="compiler-download" role="status">
