@@ -27,7 +27,10 @@ async function crearNuevoDocumento() {
     if (usesProjectLinks) {
       const result = await fetch('/proyectos', { method: 'POST', body: projectName.value.trim() })
       if (result.status === 429) {
-        projectError.value = 'Se crearon varios documentos hace un momento. Probá de nuevo en un minuto.'
+        const seconds = Number(result.headers.get('Retry-After'))
+        projectError.value = seconds
+          ? `Podés crear dos proyectos por minuto en este navegador. Volvé a intentar en ${seconds} s.`
+          : 'Se crearon varios documentos hace un momento. Probá de nuevo en un minuto.'
         return
       }
       if (result.status === 507) {

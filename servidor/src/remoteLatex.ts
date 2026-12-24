@@ -7,6 +7,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import type { Project } from './history.js'
 import { imageIds } from './projectImages.js'
 import { PdfCache } from './pdfCache.js'
+import { minuteLimit } from './minuteLimit.js'
 
 // Solo se envía la versión que coincide con el editor al pulsar Compilar.
 // El cliente no elige rutas en disco ni provee archivos al motor.
@@ -38,27 +39,42 @@ function snapshot(doc: Project, pdfFigures: boolean) {
   return { files, manifest, hash: createHash('sha256').update(data).digest('hex') }
 }
 
-export function createCompiler(engine: LatexEngine) {
-  type Output = { body: Buffer; cached: boolean } | number
+export function createCompiler(engine: LatexEngine, clock = Date.now) {
+  type Output = { body: Buffer; cached: boolean } | { retry: number } | number
+  const busy = new Set<string>()
+  const limit = minuteLimit(12, clock)
   const projects = new Map<string, { hash: string; result: Promise<Output> }>()
   const cache = new PdfCache()
   let environment = 0
   const waiting: Array<() => void> = []
   let active = 0
   const status = new Map<string,string>()
-  async function compile(id: string, hash: string, directory: string, current: () => Project, authorized: () => boolean) {
+  async function compile(id: string, hash: string, directory: string, current: () => Project, authorized: () => boolean, browser: string) {
     let acquired = false
+    let reserved = false
     try {
       let version
       for (let attempt = 0; attempt < 9; attempt++) {
         if (!authorized()) return 403
         try { version = snapshot(current(), !!engine.convertFigure) } catch { return 422 }
         if (version.hash === hash) break
+        // También reservar durante la espera de sincronización: un navegador
+        // con versiones atrasadas no debe llenar la cola de proyectos.
+        if (!reserved) {
+          if (busy.has(browser)) return { retry: 0 }
+          busy.add(browser)
+          reserved = true
+        }
         await delay(150)
       }
       if (!version || version.hash !== hash) return 409
       const cached = cache.get(id, hash)
       if (cached) return { body: cached, cached: true }
+      if (!reserved && busy.has(browser)) return { retry: 0 }
+      const retry = limit(browser)
+      if (retry) return { retry }
+      busy.add(browser)
+      reserved = true
       if (active >= 2) await new Promise<void>(resume => waiting.push(resume))
       else active++
       acquired = true
@@ -83,6 +99,7 @@ export function createCompiler(engine: LatexEngine) {
     } catch {
       return 503
     } finally {
+      if (reserved) busy.delete(browser)
       if (acquired) {
         const next = waiting.shift()
         if (next) next()
@@ -92,13 +109,13 @@ export function createCompiler(engine: LatexEngine) {
   }
 
   const submit = async (id: string, hash: string, directory: string, current: () => Project,
-    authorized: () => boolean, res: ServerResponse) => {
+    authorized: () => boolean, res: ServerResponse, browser = id) => {
     // Varios colaboradores pueden esperar el mismo PDF, nunca el de otro proyecto.
     let job = projects.get(id)
     if (job && job.hash !== hash) return res.writeHead(429).end()
     if (!job) {
       if (projects.size >= 10) return res.writeHead(429).end()
-      const result = compile(id, hash, directory, current, authorized).finally(() => {
+      const result = compile(id, hash, directory, current, authorized, browser).finally(() => {
         projects.delete(id)
         status.delete(id)
       })
@@ -109,6 +126,9 @@ export function createCompiler(engine: LatexEngine) {
     if (res.destroyed) return
     if (!authorized()) return res.writeHead(403).end()
     if (typeof output === 'number') return res.writeHead(output).end()
+    if ('retry' in output) return res.writeHead(429, output.retry
+      ? { 'Retry-After': output.retry, 'X-Texmates-Limit': 'minute' }
+      : { 'X-Texmates-Limit': 'busy' }).end()
     res.writeHead(200, {
       'Content-Type': 'application/json', 'X-Content-Type-Options': 'nosniff',
       'X-Texmates-Cache': output.cached ? 'HIT' : 'MISS',

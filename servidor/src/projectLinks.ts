@@ -10,6 +10,7 @@ import type { LatexEngine } from './latexEngine.js'
 import type { WebSocket } from 'ws'
 import { storedBytes } from './testStorage.js'
 import { participants } from './presence.js'
+import { minuteLimit } from './minuteLimit.js'
 
 export type ProjectGrant = { id: string; role: 'edit' | 'view' }
 type ProjectKeys = { editHash: string; view: string; name?: string; deleting?: boolean }
@@ -68,6 +69,7 @@ export async function createProjectLinks(repo: Repo, origin: string, file: strin
   const prefix = nativeShare ? 'texmates_native' : 'texmates'
   const assetCookie = `${prefix}_assets=${assetKey}; Path=/${cookieFlags}`
   const allowCreate = rateLimit(4)
+  const creationLimit = minuteLimit(2)
   const allowLogin = rateLimit(120)
   const allowUpload = rateLimit(60)
   const allowVersion = rateLimit(60)
@@ -75,6 +77,11 @@ export async function createProjectLinks(repo: Repo, origin: string, file: strin
   const allowProgress = rateLimit(1500)
   const allowConfirm = rateLimit(900)
   const browserKey = (req: IncomingMessage) => readCookie(req, `${prefix}_browser`)
+  const browserCookie = () => `${prefix}_browser=${randomBytes(32).toString('base64url')}; Path=/${cookieFlags}`
+  function usageKey(req: IncomingMessage) {
+    const key = browserKey(req)
+    return tokenFormat.test(key) ? key : 'sin-cookie'
+  }
   const byBrowser = new Map<string, Set<WebSocket>>()
   function reserve(req: IncomingMessage, socket?: WebSocket) {
     // Agrupar pestañas sin depender de la IP del proxy. No otorga permisos.
@@ -194,10 +201,12 @@ export async function createProjectLinks(repo: Repo, origin: string, file: strin
   const sendJson = (res: ServerResponse, status: number, body: object) =>
     res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(body))
 
-  function create(res: ServerResponse, name: string) {
+  function create(res: ServerResponse, name: string, browser: string) {
     if (!name) { res.writeHead(400).end(); return }
-    if (!allowCreate()) {
-      res.writeHead(429).end()
+    if (storageStatus() !== 204 || keys.size >= maxProjects) { res.writeHead(507).end(); return }
+    const retry = creationLimit(browser, allowCreate)
+    if (retry) {
+      res.writeHead(429, retry > 0 ? { 'Retry-After': retry } : {}).end()
       return
     }
     const pending = queue.then(async () => {
@@ -229,6 +238,9 @@ export async function createProjectLinks(repo: Repo, origin: string, file: strin
   }
 
   async function handleRequest(req: IncomingMessage, res: ServerResponse) {
+    if (req.method === 'GET' && req.url?.split('?',1)[0] === '/' && !tokenFormat.test(browserKey(req))) {
+      res.setHeader('Set-Cookie', browserCookie())
+    }
     const compile = /^\/proyectos\/([1-9A-HJ-NP-Za-km-z]{1,64})\/compilar(\/estado)?$/.exec(req.url ?? '')
     if (compile && compiler) {
       const id = compile[1]
@@ -245,7 +257,7 @@ export async function createProjectLinks(repo: Repo, origin: string, file: strin
       else if (!allowCompile()) res.writeHead(429).end()
       else {
         const state = await history(id)
-        await compiler(id, digest, directory(id), state.current, authorized, res)
+        await compiler(id, digest, directory(id), state.current, authorized, res, usageKey(req))
       }
       return true
     }
@@ -336,7 +348,7 @@ export async function createProjectLinks(repo: Repo, origin: string, file: strin
       return true
     }
     if (createProject) {
-      await create(res, await readName(req))
+      await create(res, await readName(req), usageKey(req))
       return true
     }
     if (!route || !allowLogin()) {
@@ -357,7 +369,7 @@ export async function createProjectLinks(repo: Repo, origin: string, file: strin
     await history(route.id)
     res.setHeader('Set-Cookie', [
       `${prefix}_document=${token}; Path=/proyectos/${route.id}/${cookieFlags}`,
-      ...(!tokenFormat.test(browserKey(req)) ? [`${prefix}_browser=${randomBytes(32).toString('base64url')}; Path=/${cookieFlags}`] : []),
+      ...(!tokenFormat.test(browserKey(req)) ? [browserCookie()] : []),
       assetCookie,
     ])
     sendJson(res, 200, {

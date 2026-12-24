@@ -27,7 +27,12 @@ export async function compileRemote(id: string, entries: Entry[], files: Record<
     progress('')
   })
   if (response.status === 409) throw new Error('El documento cambió o todavía se está sincronizando. Volvé a compilar.')
-  if (response.status === 429) throw new Error('El compilador está ocupado. Volvé a intentar en unos segundos.')
+  if (response.status === 429) {
+    const limit = response.headers.get('X-Texmates-Limit')
+    if (limit === 'busy') throw new Error('Ya hay una compilación en curso en este navegador. Esperá a que termine.')
+    if (limit === 'minute') throw new Error(`Alcanzaste las 12 compilaciones por minuto. Volvé a intentar en ${response.headers.get('Retry-After')} s.`)
+    throw new Error('El compilador está ocupado. Volvé a intentar en unos segundos.')
+  }
   if (response.status === 403) throw new Error('No tenés acceso a este proyecto.')
   if (response.status === 422 || response.status === 413) throw new Error('Revisá las rutas, los formatos y el tamaño del proyecto.')
   if (!response.ok) throw new Error('El compilador no está disponible o se superó el límite de tiempo o memoria.')

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createHash } from 'node:crypto'
 import { createCompiler } from '../dist/remoteLatex.js'
+import { minuteLimit } from '../dist/minuteLimit.js'
 import { PdfCache } from '../dist/pdfCache.js'
 import { validWindowsPaths, createWindowsLab } from '../dist/windowsLab.js'
 import { budget, catalog, requests, diagnostics, storageLimit } from '../dist/texCatalog.js'
@@ -60,16 +61,63 @@ test('el laboratorio rechaza nombres ambiguos de Windows y orígenes públicos',
   assert.throws(() => createWindowsLab('{}', 'https://example.org'))
 })
 
-function request(compiler, id, text, allowed = () => true, actual = text) {
+function request(compiler, id, text, allowed = () => true, actual = text, browser = id) {
   const manifest = JSON.stringify([['main.tex', 'text', text]])
   const hash = createHash('sha256').update(manifest).digest('hex')
   const doc = { files: { 'main.tex': actual } }
   const response = {
-    writeHead(status, headers) { this.status = status; this.cache = headers?.['X-Texmates-Cache']; return this },
+    writeHead(status, headers) { this.status = status; this.headers = headers; this.cache = headers?.['X-Texmates-Cache']; return this },
     end(body) { this.body = body },
   }
-  return compiler(id, hash, '', () => doc, allowed, response).then(() => response)
+  return compiler(id, hash, '', () => doc, allowed, response, browser).then(() => response)
 }
+
+test('dos creaciones por navegador en ventana móvil sin consumir cupos ajenos', () => {
+  let now = 0, remaining = 4
+  const limit = minuteLimit(2,()=>now)
+  const create = browser => limit(browser,()=>remaining-- > 0)
+  assert.equal(create('Ana'),0)
+  now = 5000
+  assert.equal(create('Ana'),0)
+  assert.equal(create('Ana'),55)
+  assert.equal(create('Beto'),0)
+  assert.equal(create('Beto'),0)
+  assert.equal(create('Leo'),-1)
+  now = 60000
+  remaining = 4
+  assert.equal(create('Ana'),0)
+  assert.equal(create('Ana'),5)
+  assert.equal(create('Leo'),0)
+  assert.equal(create('Leo'),0)
+})
+
+test('un turno por navegador, doce trabajos nuevos; caché y esperas compartidas sin cargo', async () => {
+  let now = 0, calls = 0
+  const gate = Promise.withResolvers()
+  const compiler = createCompiler(async () => {
+    if (++calls === 1) await gate.promise
+    return {success:true,pdf:'JVBERi0=',log:''}
+  },()=>now)
+  const submit = (browser,id,text) => request(compiler,id,text,()=>true,text,browser)
+  const first = submit('Ana','a','original')
+  const shared = submit('Ana','a','original')
+  const blocked = await submit('Ana','b','otro')
+  assert.equal(blocked.status,429)
+  assert.equal(blocked.headers['X-Texmates-Limit'],'busy')
+  assert.equal((await submit('Beto','b','otro')).status,200)
+  gate.resolve()
+  assert.equal((await first).status,200)
+  assert.equal((await shared).status,200)
+  for (let i=1;i<12;i++) assert.equal((await submit('Ana','a',String(i))).status,200)
+  now = 59001
+  const excess = await submit('Ana','c','nuevo')
+  assert.equal(excess.status,429)
+  assert.equal(excess.headers['Retry-After'],1)
+  assert.equal((await submit('Ana','a','11')).cache,'HIT')
+  assert.equal(calls,13)
+  now = 60000
+  assert.equal((await submit('Ana','c','nuevo')).status,200)
+})
 
 test('LRU por bytes, reemplazo y vencimiento a los 30 minutos desde el último acceso', () => {
   let now = 0

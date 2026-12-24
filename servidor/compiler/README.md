@@ -6,6 +6,21 @@ La variable contiene **la ruta** de la clave privada, nunca su contenido.
 La cuenta de Windows que ejecuta Node necesita acceso a `ssh.exe`, a esa clave
 y al archivo con la misma ruta más el sufijo `.hosts`.
 
+## Límites de uso compartido
+
+Cada navegador comparte entre sus pestañas un cupo de dos creaciones y doce
+trabajos nuevos de LaTeX en los últimos 60 segundos. Solo puede tener un
+trabajo propio en espera o en ejecución. Una compilación que termina con
+errores también consume cupo. Reutilizar un PDF o sumarse a un trabajo en
+curso no consume otro turno del motor. Si se alcanza la cuota individual,
+el servidor devuelve HTTP 429 y `Retry-After` con los segundos de espera.
+
+Se mantienen los límites globales de cuatro creaciones y 120 solicitudes de
+compilación por minuto, diez proyectos en cola o en ejecución y dos turnos
+simultáneos. La cookie de sesión agrupa pestañas; no identifica a una persona
+ni da permisos sobre documentos. Distintos perfiles pueden tener distintos
+cupos. Los contadores están en memoria y se reinician con el servidor.
+
 ## Caché de PDF en memoria
 
 Al pulsar Compilar PDF el servidor verifica el acceso y la versión del

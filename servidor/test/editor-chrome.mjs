@@ -277,6 +277,36 @@ ${text}
     await Promise.all(pages.map(p => contains(p,'input')))
     const pdfs = await Promise.all(pages.map(p => compile(p)))
     assert.equal(new Set(pdfs).size,1)
+    if (new URL(base).port === '4192') {
+      step = 'límites del anfitrión'
+      const create = p => p.evaluate(async () =>
+        (await fetch('/proyectos',{method:'POST',body:'Prueba de cupo'})).status)
+      const [one,two,three] = pages
+      assert.equal(await create(one),201)
+      assert.equal(await create(one),201)
+      assert.equal(await create(one),429)
+      assert.equal(await create(two),201)
+      assert.equal(await create(two),201)
+      assert.equal(await create(three),429)
+      // Empezar con contadores vacíos, independientemente de cuál de los diez
+      // editores inició el trabajo compartido.
+      await restart()
+      await one.getByText(/Reconectando al documento/).waitFor({state:'hidden'})
+      for (let i=0;i<12;i++) {
+        await type(one,sample(`Cupo ${i}`))
+        await compile(one)
+      }
+      await compile(one)
+      await type(one,sample('Otro turno'))
+      await contains(two,'Otro turno')
+      const blocked = one.waitForResponse(r=>r.url().endsWith('/compilar'))
+      await click(one,'Compilar PDF')
+      const result = await blocked
+      assert.equal(result.status(),429)
+      assert.ok(Number(result.headers()['retry-after'])>0)
+      await compile(two)
+      console.log('Cuotas de creación, 12 trabajos, caché y turno de otro navegador correctos')
+    }
     assert.equal(downloads,0)
     assert.equal(errors,0)
     console.log('Reinicio, 10 editores, PDF compartido, cero descargas de BusyTeX y cero excepciones')
