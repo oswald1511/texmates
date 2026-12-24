@@ -222,6 +222,21 @@ trabajo, deja un archivo de 129 MiB y verifica la limpieza y 120 compilaciones.
 `-ProbarRecursos` incluye una escritura acotada a 160 MiB para medir el exceso
 sobre el umbral de 128 MiB. Se exige al menos 1 GiB libre al iniciar cada pasada.
 
+#### Pendiente de la etapa 7.2: prueba de estabilidad de dos horas
+
+- [ ] Antes de cerrar la etapa 7 y distribuir otro instalador, probar la versión
+  candidata instalada durante dos horas continuas. Usar proyectos descartables
+  y carpetas normales en una instancia separada del servidor público.
+- [ ] Simular diez colaboradores, edición simultánea, compilaciones manuales,
+  cortes de conexión y reconexiones. Verificar que los cambios se conserven.
+- [ ] Registrar al inicio, cada cinco minutos y al finalizar: RAM, CPU, espacio
+  temporal, procesos activos, tiempos de compilación y errores.
+- [ ] Comparar el consumo en reposo antes y después de la carga. Comprobar que
+  no queden procesos ni archivos temporales abandonados. Anotar la versión,
+  los resultados y cualquier fallo pendiente.
+
+El ensayo de 120 compilaciones es una prueba corta y no cubre estas dos horas.
+
 ### Paquetes bajo demanda en el editor de Windows
 
 Preparar primero el perfil `universidad` (incluye las fuentes CM Super).
