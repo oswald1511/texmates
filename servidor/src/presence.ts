@@ -118,7 +118,11 @@ export function setupPresence(server: WebSocketServer) {
     socket.on('error', error => console.error('Error de presencia:', error))
   })
 
-  // Cierra conexiones que desaparecieron sin completar el cierre WebSocket.
+  setupHeartbeat(server)
+}
+
+// Recuperar cupos si el navegador o el túnel desaparecen sin avisar.
+export function setupHeartbeat(server: WebSocketServer, interval = 15_000) {
   const alive = new WeakMap<WebSocket, boolean>()
   server.on('connection', socket => {
     alive.set(socket, true)
@@ -133,6 +137,6 @@ export function setupPresence(server: WebSocketServer) {
         socket.ping()
       }
     }
-  }, 15_000)
+  }, interval)
   server.on('close', () => clearInterval(heartbeat))
 }

@@ -5,7 +5,7 @@ import { WebSocketServer } from 'ws'
 import { createServer, IncomingMessage, ServerResponse } from 'http'
 import { dirname, join } from 'path'
 import { fileURLToPath } from 'url'
-import { setupPresence } from './presence.js'
+import { setupHeartbeat, setupPresence } from './presence.js'
 import { createTestAccess } from './testAccess.js'
 import { createTestFrontend } from './testFrontend.js'
 import { TestStorage } from './testStorage.js'
@@ -55,6 +55,7 @@ const readers = new WebSocketServer({ noServer: true, maxPayload: 1024 })
 const scopedAdapter = useProjectLinks ? new ProjectWebSocket(wsServer) : null
 const wss = scopedAdapter ?? new NodeWSServerAdapter(wsServer)
 setupPresence(presenceServer)
+setupHeartbeat(readers)
 
 function closeTestConnections(code: number, reason: string) {
   for (const server of [wsServer, presenceServer, readers]) {
@@ -168,6 +169,7 @@ httpServer.on('upgrade', (request, socket, head) => {
   if (route?.action === 'presence' && grant) request.url = `/presence?doc=${grant.id}`
   if (route?.action === 'lectura' && grant && projectLinks) {
     readers.handleUpgrade(request, socket, head, ws => {
+      readers.emit('connection', ws, request)
       projectLinks.connect(grant.id, ws)
       ws.on('error', () => ws.terminate())
       void projectLinks.watch(grant.id, ws).catch(() => ws.close(1011, 'Documento no disponible'))
@@ -190,10 +192,18 @@ httpServer.on('upgrade', (request, socket, head) => {
   }
 })
 
-// Log básico de conexión
-wsServer.on('connection', (socket) => {
-  if (!process.env.TEXMATES_DATA_DIR) console.log('Cliente WebSocket conectado:', socket.url)
-})
+// Un intento de reconexión abandonado puede seguir contestando pings
+// aunque el navegador ya no vaya a enviar el mensaje de ingreso.
+if (useProjectLinks) {
+  for (const server of [wsServer, presenceServer]) {
+    server.on('connection', socket => {
+      const deadline = setTimeout(() => socket.terminate(), 15_000)
+      const cancel = () => clearTimeout(deadline)
+      socket.once('message', cancel)
+      socket.once('close', cancel)
+    })
+  }
+}
 
 wsServer.on('error', (err) => {
   console.error('WebSocket error:', err)
